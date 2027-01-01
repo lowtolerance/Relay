@@ -6,5 +6,5 @@
   "packages/taf-scene-draft/paint.mjs": "31e04fee6facd1ad6bb033a453b02255cc804ab8d80790b0bbb82eef4fc13e4d",
   "packages/taf-scene-draft/shapes.mjs": "0696de94d0fd11fd95a6339ce86b9423b212548dd6d591de735f77b5c160bf31",
   "packages/taf-scene-draft/engine.mjs": "9ef1d83a2cf203f5df0da58d2ffad6796d36ee53324de4e2f37df27e99306443",
-  "Relay/rbi/bridge.js": "5d06071853e4dacbb82726bcfa566e8a780fdbc594d5527c2540f29d43d17ddf"
+  "Relay/rbi/bridge.js": "ca6695a88355baad9469d2685385582e20f31e35a7d996791db47db567ed30b0"
 }

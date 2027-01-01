@@ -11,6 +11,8 @@ namespace relay::rbi {
 class Receiver {
     static constexpr size_t maximum = 4u << 20;
     uint32_t session{}, sequence{}, pending{}, number{}, part{};
+    bool textual{};
+    uint32_t texts{};
     char kind{};
     std::vector<uint8_t> bytes;
     static uint32_t word(const uint8_t* p) {
@@ -39,9 +41,13 @@ public:
     void reset() {
         if (decoder && (session || pending)) decoder->reset();
         session = sequence = 0;
+        textual = false;
         discard();
     }
     bool active() const { return session || pending; }
+    // VIEW1: a host that announced V sends the text behind its picture on request.
+    uint32_t textSession() const { return textual ? session : 0; }
+    uint32_t textCount() const { return texts; }
     void fault(const Sender& send, uint32_t sid = 0) {
         auto id = pending ? pending : session ? session : sid;
         auto last = id == session ? sequence : 0;
@@ -57,7 +63,14 @@ public:
         line.remove_prefix(2);
         if (op == 'A' || op == 'N') return; // Never echo a receipt.
         uint32_t id{}, seq{}, index{}, more{};
-        if (!field(line,id,op=='E') || !id) return fault(send);
+        if (!field(line,id,op=='E' || op=='V' || op=='T') || !id) return fault(send);
+        if (op == 'V' || op == 'T') {
+            if (id == session) {
+                if (op == 'V') textual = true;
+                else ++texts;
+            }
+            return;
+        }
         if (op == 'E') {
             if (id == session || id == pending) {
                 reset();

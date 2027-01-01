@@ -14,6 +14,15 @@ Each frame can carry up to 64 KiB of opaque application data marked as a snapsho
 
 A gap, duplicate, bad checksum or failed decode requires a new setup and a complete redraw. Application state alone cannot restore cached drawing resources or the compression dictionary. See [transport.mjs](rbi/transport.mjs) for the sender and [rbi_receiver.hpp](src/rbi_receiver.hpp) for reassembly.
 
+## Text behind a picture and large pictures
+
+Relay lists `VIEW1` in its XTVERSION reply. It means two things.
+
+- A picture can have up to 2,359,296 pixels and 4096 on a side. The renderer may use 160 MiB. Stored surfaces and the native `SURFACE1` decoder keep their earlier limits.
+- A host can send `ESC _ RBI1;V;session ST` after its setup to say it can supply the text behind the picture. When someone starts a selection, or copies with nothing selected, Relay sends `ESC _ RBI1;T;session ST`. The host answers with ordinary text output and repeats the same message. Relay then shows that text until the selection is cleared, and Copy uses it. The picture, its frame numbers and its sound carry on, so an animated screen can keep drawing while someone selects.
+
+Hosts that never send `V` are not asked. A full clear, a resize or a scroll still ends the picture, so a host updates the text in place. Recordings accept the larger pictures. Older Relay versions cannot open a recording that contains one.
+
 ## Rebuild and test on Windows
 
 Follow the [Windows build instructions](README.md#build-on-windows) with a fresh SDK that includes libopus. The ordinary build uses the checked-in renderer. To regenerate it and run the integration tests, put these pinned source checkouts alongside Relay, or set `RELAY_TAF_ROOT` and `RELAY_RETRO_ROOT` to their absolute paths.

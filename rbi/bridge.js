@@ -99,7 +99,9 @@ function guardSetup(s, images) {
     limit(wait, 65536);
     s.stream = { sides, rate, gain, wait };
   }
-  size(s.size, 524288);
+  // VIEW1 pictures can fill a large window. Stored surfaces keep their own limits.
+  const [width, height] = array(s.size, 2, 2);
+  limit(limit(width, 4096, 1) * limit(height, 4096, 1), 2359296);
   const cells = size(s.page ?? [32, 30], 1048576);
   limit(cells * limit(s.pages ?? 4, 1024), 1048576);
   limit(s.block ?? 2, 2048, 1);

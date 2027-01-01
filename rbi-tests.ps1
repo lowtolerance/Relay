@@ -12,14 +12,14 @@ node tests/rbi-opus.mjs
 if ($LASTEXITCODE) { throw 'Opus fixture generation' }
 node tests/rbi-cases.mjs
 if ($LASTEXITCODE) { throw 'RBI fixture generation' }
-foreach ($case in @('rbi','rbi_pcm','rbi-network','rbi-window')) {
-    if ($DeferWindow -and $case -eq 'rbi-window') { continue }
+foreach ($case in @('rbi','rbi_pcm','rbi-network','rbi-window','rbi-view')) {
+    if ($DeferWindow -and $case -in 'rbi-window','rbi-view') { continue }
     $objects = @('build/terminal.o')
-    if ($case -in 'rbi-network','rbi-window') { $objects += 'build/network.o' }
-    if ($case -eq 'rbi-window') { $objects += @('build/renderer.o','build/relay.o') }
+    if ($case -in 'rbi-network','rbi-window','rbi-view') { $objects += 'build/network.o' }
+    if ($case -in 'rbi-window','rbi-view') { $objects += @('build/renderer.o','build/relay.o') }
     & $cxx @opts -O2 "tests/$case.cpp" @objects @libs -o "build/$case.exe"
     if ($LASTEXITCODE) { throw "Compile failed for $case" }
-    if ($case -in 'rbi-network','rbi-window') {
+    if ($case -in 'rbi-network','rbi-window','rbi-view') {
         node "tests/$case.mjs"
     } else {
         & ".\build\$case.exe"

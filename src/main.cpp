@@ -266,6 +266,22 @@ struct App {
     }
     FilePanel files;
     Area selection;
+    // While a picture drawn by instruction is showing, selecting switches this
+    // window to the text behind it. The host sends that text when asked.
+    bool textView = false, textWait = false;
+    uint32_t textSeen = 0;
+    ULONGLONG copyBy = 0;
+    void askText() {
+        if (!live || stopping || !link || !visible.rbiText)
+            return;
+        textSeen = visible.rbiTexts;
+        textWait = true;
+        link->send("\033_RBI1;T;" + std::to_string(visible.rbiText) + "\033\\");
+    }
+    void copyNow() {
+        copyBy = 0;
+        copyText(hwnd, selection.set ? selection.text(visible) : contents(visible));
+    }
     Search finder;
     std::optional<Search::Hit> found;
     int face = std::clamp(_wtoi(readConfig(L"Display", L"Face").c_str()), 0, 6);
@@ -665,10 +681,10 @@ struct App {
         // until start() clears both buffers, including when changing boards.
         return a.cols == b.cols && a.rows == b.rows && a.cursor == b.cursor &&
                (!a.cursor || (a.cx == b.cx && a.cy == b.cy)) && a.images == b.images &&
-               a.revisions == b.revisions;
+               a.revisions == b.revisions && a.rbiTexts == b.rbiTexts;
     }
     void take() {
-        bool changed;
+        bool changed, arrived = false;
         {
             std::lock_guard lock(guard);
             if (!visibleUpdate.exchange(false))
@@ -676,6 +692,11 @@ struct App {
             changed = !samePicture(visible, back);
             std::swap(visible, back);
             mode = nextMode;
+            arrived = textWait && visible.rbiTexts != textSeen;
+            if (arrived) {
+                textWait = false;
+                textView = selection.set;
+            }
             if (found) {
                 auto h = *found;
                 found.reset();
@@ -689,6 +710,14 @@ struct App {
                 changed = true;
                 statusBar();
             }
+        }
+        if (copyBy && (arrived || !visible.rbiText)) {
+            if (GetTickCount64() <= copyBy) {
+                copyNow();
+                notice = L"Copied";
+                statusBar();
+            }
+            copyBy = 0;
         }
         if (ripDown && changed)
             releaseRip();
@@ -744,6 +773,15 @@ struct App {
                 InvalidateRect(surface, nullptr, FALSE);
         }
     }
+    // The display while something is selected. Text replaces a picture that
+    // was drawn by instruction once the board has sent its current text.
+    Frame selected() const {
+        Frame marked = visible;
+        selection.mark(marked);
+        if (textView)
+            std::erase_if(marked.images, [](const auto &image) { return image && image->rbi; });
+        return marked;
+    }
     void paint() {
         if (!renderer || visible.cells.empty())
             return;
@@ -758,10 +796,8 @@ struct App {
             return;
         }
         Frame marked;
-        if (selection.set) {
-            marked = visible;
-            selection.mark(marked);
-        }
+        if (selection.set)
+            marked = selected();
         if (pressed) {
             marked = visible;
             marked.images = {pressed};
@@ -1518,8 +1554,17 @@ struct App {
             layout();
             break;
         case Copy:
-            if (!visible.cells.empty())
-                copyText(hwnd, selection.set ? selection.text(visible) : contents(visible));
+            if (visible.cells.empty())
+                break;
+            if (visible.rbiText && !(selection.set && textView)) {
+                // Copy when the current text arrives, usually within one round trip.
+                copyBy = GetTickCount64() + 3000;
+                notice = L"Asking the board for its text";
+                statusBar();
+                if (!textWait || !selection.set)
+                    askText();
+            } else
+                copyNow();
             break;
         case Paste:
             loginFlow.abort();
@@ -1888,6 +1933,8 @@ struct App {
                     return;
                 }
                 selection = {x, y, x, y, true, true, down(VK_MENU)};
+                textView = false;
+                askText();
                 SetCapture(surface);
                 InvalidateRect(surface, nullptr, FALSE);
                 return;
