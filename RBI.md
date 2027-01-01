@@ -8,6 +8,10 @@ The [standalone project](https://github.com/lowtolerance/RBI) supplies the encod
 
 With Node 24 or newer, run `node demo/example.mjs` from the extracted Windows package or `node example.mjs` from the standalone RBI checkout. Connect Relay via **Raw TCP** to **127.0.0.1** on the printed port with **TAF Auto**. During the 300-frame orbit, press **Ctrl+Shift+I** to see the sequence number and two-byte position. The server returns to text and closes the connection. Stop listening with Ctrl+C in the host shell.
 
+## Scenes
+
+Relay also advertises SCENE1, which draws textured 3D models that it keeps between frames. See [limits and results](rbi/SCENE1.md).
+
 ## State and recovery
 
 Each frame can carry up to 64 KiB of opaque application data marked as a snapshot or a delta. The application defines the meaning. Relay's `Terminal::setRbiState` observer receives accepted frames in sequence, even when the display combines updates. Copy any bytes you need before the callback returns. Session recordings omit this field. Only transmit information the viewer is allowed to receive.

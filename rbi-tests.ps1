@@ -26,3 +26,12 @@ foreach ($case in @('rbi','rbi_pcm','rbi-network','rbi-window')) {
     }
     if ($LASTEXITCODE) { throw "Test failed for $case" }
 }
+# Scenes need a TAF-Retro checkout that holds experiments/n64-scene.
+if ($env:RELAY_SCENE_ROOT) {
+    node tests/mesh-scene.mjs
+    if ($LASTEXITCODE) { throw 'Scene fixture generation' }
+    & $cxx @opts -O2 tests/mesh-scene.cpp build/terminal.o @libs -o build/mesh-scene.exe
+    if ($LASTEXITCODE) { throw 'Compile failed for mesh-scene' }
+    & .\build\mesh-scene.exe
+    if ($LASTEXITCODE) { throw 'Test failed for mesh-scene' }
+}

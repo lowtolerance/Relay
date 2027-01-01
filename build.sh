@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 sdk=${SDK:-../sdk}
 tool="$sdk/llvm/bin/x86_64-w64-mingw32"
 mkdir -p build
-flags=(-O3 -std=c++20 -static -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNOMINMAX -Isrc -idirafter "$sdk/quickjs" -I"$sdk/ucrt64/include" -Wall -Wextra -Wno-missing-field-initializers)
+flags=(-O3 -ffp-contract=off -std=c++20 -static -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNOMINMAX -Isrc -idirafter "$sdk/quickjs" -I"$sdk/ucrt64/include" -Wall -Wextra -Wno-missing-field-initializers)
 for unit in quickjs libregexp libunicode dtoa cutils; do
  "$tool-clang" -O2 -DNDEBUG -D_GNU_SOURCE -D__USE_MINGW_ANSI_STDIO '-DCONFIG_VERSION="2025-09-13"' -c "$sdk/quickjs/$unit.c" -o "build/js-$unit.o"
 done
