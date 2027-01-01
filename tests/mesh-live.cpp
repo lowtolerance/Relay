@@ -1,4 +1,5 @@
 // Plays a live scene host for a while and measures it: mesh-live port seconds [picture]
+// With a picture name, the sound goes to picture.wav.
 // MESH_KEYS holds start:KEY:length steps in milliseconds, as in TAF-Retro's
 // training.json. MESH_SHOTS holds times to save picture-TIME.ppm.
 // Lag runs from sending a key to having a decoded picture made with that key
@@ -56,7 +57,22 @@ int main(int argc, char** argv) try {
     std::string code{std::istreambuf_iterator<char>(file),{}};
     Network* worker{};
     Terminal term({},[&](std::string_view s) { worker->send(s); });
-    term.setRbi(rbi::withScenes(rbi::decoder(code)));
+    // Plays into a clock, holding what Relay's player would hold.
+    std::vector<int16_t> sound;
+    double until = 0, silent = 0, slack = 1e9;
+    size_t holes = 0;
+    Clock::time_point heard;
+    const auto play = [&](const int16_t* p, size_t n, int, int) {
+        if (!n) return;
+        const auto now = Clock::now();
+        if (sound.empty()) heard = now;
+        const double t = std::chrono::duration<double>(now-heard).count();
+        if (t > until) { if (!sound.empty()) { ++holes; silent += t-until; } until = t; }
+        else if (t > 1) slack = std::min(slack,until-t);
+        until += double(n)/96000;
+        sound.insert(sound.end(),p,p+n);
+    };
+    term.setRbi(rbi::withScenes(rbi::decoder(code),play));
     Frame view;
     std::shared_ptr<const Image> last;
     std::vector<double> lag, gap, work;
@@ -122,6 +138,14 @@ int main(int argc, char** argv) try {
     std::cout << scenes << " scenes in " << time << " s, " << (scenes-1)/time << " a second, " << bytes/time/1000 << " KB a second, " << resets << " resets\n"
               << "Decode and draw: median " << at(work,.5) << " ms, 99% " << at(work,.99) << " ms\n"
               << "Time between pictures: median " << at(gap,.5) << " ms, 99% " << at(gap,.99) << " ms\n"
-              << "Key to picture: median " << at(lag,.5) << " ms, 95% " << at(lag,.95) << " ms, " << lag.size() << " of " << pressed << " presses\n";
+              << "Key to picture: median " << at(lag,.5) << " ms, 95% " << at(lag,.95) << " ms, " << lag.size() << " of " << pressed << " presses\n"
+              << "Sound: " << double(sound.size())/96000 << " s, ran dry " << holes << " times for " << silent*1000 << " ms, least held " << (slack > 1e8 ? 0 : slack*1000) << " ms\n";
+    if (argc > 3 && !sound.empty()) {
+        std::ofstream o(argv[3]+std::string(".wav"),std::ios::binary);
+        auto put = [&](uint32_t v, int n) { while (n--) { o.put(char(v)); v >>= 8; } };
+        const auto size = uint32_t(sound.size()*2);
+        o << "RIFF"; put(size+36,4); o << "WAVEfmt "; put(16,4); put(1,2); put(2,2); put(48000,4); put(192000,4); put(4,2); put(16,2); o << "data"; put(size,4);
+        o.write(reinterpret_cast<const char*>(sound.data()),size);
+    }
     if (argc > 3 && last) save(argv[3]+std::string(".ppm"),*last);
 } catch (const std::exception& e) { std::cerr << "FAIL " << e.what() << '\n'; return 1; }

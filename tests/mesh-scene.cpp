@@ -124,6 +124,61 @@ int main() try {
     }
     std::cout << "PASS texture, inflate, JSON and time limits\n";
 
+    // Sound: a tone beside a scene, a tone alone, then broken pieces.
+    {
+        int error{};
+        OpusEncoder* coder = opus_encoder_create(48000,2,OPUS_APPLICATION_AUDIO,&error);
+        check(coder,"encoder");
+        opus_encoder_ctl(coder,OPUS_SET_BITRATE(32000));
+        int at = 0;
+        auto tone = [&](int pieces) {
+            Data b; put(b,uint64_t(pieces));
+            while (pieces--) {
+                int16_t pcm[1920]; uint8_t out[1275];
+                for (int i = 0; i < 960; ++i, ++at) { pcm[i*2] = int16_t(9000*std::sin(at*440*6.283185307/48000)); pcm[i*2+1] = 0; }
+                const int n = opus_encode(coder,pcm,960,out,sizeof out);
+                put(b,uint64_t(n)); b.insert(b.end(),out,out+n);
+            }
+            return b;
+        };
+        std::vector<int16_t> heard;
+        auto make = [&] { return rbi::SceneEngine(rbi::decoder(contents("rbi/engine.js")),[&](const int16_t* p, size_t n, int hz, int sides) {
+            if (!n) return;
+            check(hz == 48000 && sides == 2,"sound format");
+            heard.insert(heard.end(),p,p+n);
+        }); };
+        const std::string setup = "{\"setup\":{\"scene\":1,\"size\":[320,240],\"sound\":2},\"images\":[]}";
+        auto engine = make();
+        engine.start({reinterpret_cast<const uint8_t*>(setup.data()),setup.size()});
+        // The first packet in the fixture follows three words.
+        uint32_t n; std::memcpy(&n,file.data(),4);
+        auto joined = tone(3);
+        joined.insert(joined.end(),file.begin()+12,file.begin()+12+n);
+        Image a, b;
+        engine.draw(joined,a);
+        check(a.pixels != std::vector<uint32_t>(a.pixels.size(),0xff000000u),"scene beside sound");
+        engine.draw(tone(5),b);
+        check(a.pixels == b.pixels,"sound alone leaves the picture");
+        check(heard.size() == (2880+8*960)*2,"cushion and sound");
+        double left[2]{}, right = 0, all = 0;
+        for (size_t i = 2880+2880; i < 2880+8*960; ++i) {
+            const double v = heard[i*2];
+            left[0] += v*std::cos(double(i)*440*6.283185307/48000); left[1] += v*std::sin(double(i)*440*6.283185307/48000);
+            all += v*v; right = std::max(right,std::abs(double(heard[i*2+1])));
+        }
+        const double count = 5*960, part = 2*(left[0]*left[0]+left[1]*left[1])/count/all;
+        check(part > .98 && right < 600 && std::abs(std::sqrt(2*all/count)-9000) < 900,"tone on the left");
+        for (const Data& bad : {Data{9,0},Data{1,5,1},Data{1,0},Data{1,3,255,255,255},Data{255,255,255,255,255,255,255,255}}) {
+            auto other = make();
+            other.start({reinterpret_cast<const uint8_t*>(setup.data()),setup.size()});
+            bool stopped = false;
+            try { other.draw(bad,b); } catch (const std::runtime_error&) { stopped = true; }
+            check(stopped,"broken sound");
+        }
+        opus_encoder_destroy(coder);
+    }
+    std::cout << "PASS sound beside a scene, alone and broken\n";
+
     // Through the terminal, with the RBI engine still behind it.
     std::ifstream in("build/mesh-scene.txt",std::ios::binary);
     std::vector<std::string> wire;

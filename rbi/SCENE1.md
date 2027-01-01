@@ -8,6 +8,12 @@ Require the whole `SCENE1` token in the identification reply, then send an RBI1 
 
 Relay draws both at 640 by 480, on the CPU, with up to four threads. The picture then takes the same path as any other RBI image. Every packet is drawn, because pictures build on the one before.
 
+## Sound
+
+With `"sound":2` in the setup, every packet starts with sound: a count of pieces, up to 8, then each as a length and that many bytes. Counts and lengths are u. Each piece is 20 ms of Opus, 48 kHz stereo, decoded in order. The ordinary packet follows. If at most one byte is left, there is no scene and the picture stays. Sound sits outside the DEFLATE stream so it cannot push artwork out of the dictionary.
+
+Relay starts sound 60 ms late. Each time it runs dry it waits 20 ms longer, up to 100 ms.
+
 ## Limits
 
 Going over any of these, or sending a broken packet, ends the scene with a reset request.
@@ -38,7 +44,9 @@ With TAF-Retro beside Relay, or `RELAY_SCENE_ROOT` set, run `node tests/mesh-sce
 | Key sent to picture ready, same run | 33 ms median, 43 ms at 95%. An earlier run gave 67 ms at 95% |
 | Star Fox 64 live, menus and Training, 80 seconds | 29.5 pictures a second, 11.7 KB a second. Key 33 ms median, 58 ms at 95% |
 | Star Fox 64 live, map, briefing and Corneria, 120 seconds | 28.6 pictures a second, 45.6 KB a second. Key 44 ms median, 81 ms at 95% |
+| The first with sound | 18.2 KB a second. Key 33 ms median, 59 ms at 95%. Ran dry twice, 29 ms together |
+| The second with sound | 28.1 pictures a second, 52.4 KB a second. Key 54 ms median, 98 ms at 95%. Ran dry twice, 17 ms together |
 
 The live rates include RBI1 framing. The key time leaves out the keyboard, network, window and monitor. Two processor cores ran the emulator, the host and the client together.
 
-**Not done:** a complete Relay build with this change, a real Windows computer, play over the internet, and sound.
+**Not done:** a complete Relay build with this change, a real Windows computer, play over the internet, and sound through a real sound card. The tests keep a clock in its place.
