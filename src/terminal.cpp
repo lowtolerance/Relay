@@ -728,7 +728,7 @@ struct Terminal::Impl {
         case '>':
             if(op=='c'&&!n&&level!=1)answer(level==2?"\033[>1;0;0c":"\033[>24;0;0c");
             else if(op=='q' && opts.graphics && !classic && !level && scene.decoder)
-                answer("\x1bP>|TAF Relay Native IDX1 RBI1 MESH1 RGB15 GEO1 SCENE1 SCENE2\x1b\\");
+                answer("\x1bP>|TAF Relay Native IDX1 RBI1 MESH1 RGB15 GEO1 SCENE1 SCENE2 SCENE3\x1b\\");
             else if(op=='q') answer(opts.graphics&&!classic?"\x1bP>|TAF Relay Native IDX1\x1b\\":"\x1bP>|TAF Relay Native\x1b\\");
             else if(op=='u'){
                 if(depth==int(flags.size())){

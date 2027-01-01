@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 lowtolerance
-// Puts SCENE1 and SCENE2 behind the ordinary RBI1 framing. A setup that asks for a
+// Puts SCENE1, SCENE2 and SCENE3 behind the ordinary RBI1 framing. A setup that asks for a
 // scene gets the native decoder here. Any other goes to the RBI engine.
 #pragma once
 #include "mesh_raster.hpp"
+#include "scene3_raster.hpp"
 #include <opus/opus.h>
 
 namespace relay::rbi {
@@ -12,6 +13,8 @@ class SceneEngine final : public Decoder {
     std::unique_ptr<Decoder> engine;
     std::unique_ptr<mesh3d::Scene> model;
     std::unique_ptr<mesh3d::Raster> raster;
+    std::unique_ptr<mesh3::Scene> model3;
+    std::unique_ptr<mesh3::Raster> raster3;
     // Opus pieces of 20 ms, always 48 kHz stereo.
     static constexpr int rate = 48000, piece = 960;
     struct Free { void operator()(OpusDecoder* d) const { opus_decoder_destroy(d); } };
@@ -23,7 +26,7 @@ class SceneEngine final : public Decoder {
     int64_t cushion = rate*60/1000;
 
     void clear() {
-        raster.reset(); model.reset(); opus.reset();
+        raster.reset(); model.reset(); raster3.reset(); model3.reset(); opus.reset();
         played = 0; cushion = rate*60/1000;
     }
     // Reads the pieces at the front of a packet and returns what follows.
@@ -77,11 +80,11 @@ public:
         mesh3d::require(setup);
         const auto* version = setup->find("scene");
         const auto* size = setup->find("size");
-        mesh3d::require(version->kind == mesh3d::Json::number && (version->n == 1 || version->n == 2) &&
+        mesh3d::require(version->kind == mesh3d::Json::number && (version->n == 1 || version->n == 2 || version->n == 3) &&
                        size && size->kind == mesh3d::Json::list && size->items.size() == 2 &&
                        (size->items[0].n == width || size->items[0].n == width/2) &&
                        size->items[1].n*4 == size->items[0].n*3);
-        mesh3d::require(version->n == 1 || size->items[0].n == width); // version 2 is always full size
+        mesh3d::require(version->n == 1 || size->items[0].n == width); // later versions are always full size
         const int scale = width/int(size->items[0].n);
         if (const auto* sound = setup->find("sound")) {
             mesh3d::require(sound->kind == mesh3d::Json::number && sound->n == 2);
@@ -90,14 +93,27 @@ public:
             if (!opus) throw std::bad_alloc();
         }
         const unsigned cores = std::thread::hardware_concurrency();
+        if (version->n == 3) {
+            auto canvas = std::make_unique<mesh3::Raster>(std::min(3u,cores > 1 ? cores-1 : 0u));
+            model3 = std::make_unique<mesh3::Scene>();
+            raster3 = std::move(canvas);
+            return;
+        }
         auto canvas = std::make_unique<mesh3d::Raster>(width/scale,height/scale,scale,std::min(3u,cores > 1 ? cores-1 : 0u));
         model = std::make_unique<mesh3d::Scene>(int(version->n));
         raster = std::move(canvas);
     }
     void draw(Bytes packet, Image& image) override {
-        if (!model) return engine->draw(packet,image);
+        if (!model && !model3) return engine->draw(packet,image);
         const auto deadline = Clock::now()+patience;
         if (opus) packet = listen(packet);
+        if (model3) {
+            if (!packet.empty()) {
+                model3->next(packet);
+                if (!raster3->draw(*model3,deadline)) throw std::runtime_error("Scene took too long");
+            }
+            return raster3->show(image);
+        }
         if (!packet.empty()) model->next(packet);
         if (!packet.empty() && !raster->draw(*model,deadline)) throw std::runtime_error("Scene took too long");
         raster->show(model->gamma,image);

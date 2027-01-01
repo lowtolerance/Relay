@@ -359,6 +359,8 @@ private:
         }
     }
     static uint32_t pack(uint32_t big) { return big>>24 | (big>>8 & 0xff00) | (big<<8 & 0xff0000) | big<<24; }
+public:
+    // SCENE3 reads artwork the same way.
     static Texture picture(Reader& r, int version) {
         Texture t;
         t.w = int(r.count(Limits::side)); t.h = int(r.count(Limits::side));
@@ -403,6 +405,7 @@ private:
         }
         return t;
     }
+private:
     void edit(Reader& r) {
         const auto it = meshes.find(uint32_t(r.count(UINT32_MAX)));
         require(version > 1 && it != meshes.end());
