@@ -1,5 +1,6 @@
 #pragma once
 #include "rbi.hpp"
+#include "surface.hpp"
 #include <quickjs.h>
 #include <zlib.h>
 #include <opus/opus.h>
@@ -176,7 +177,8 @@ public:
         }
     }
 };
+#include "adapter.hpp"
 inline std::unique_ptr<Decoder> decoder(std::string_view code, Audio sink = {}) {
-    return code.empty() ? nullptr : std::make_unique<Runtime>(code, std::move(sink));
+    return code.empty() ? nullptr : std::make_unique<SurfaceDecoder>(code, std::move(sink));
 }
 }
