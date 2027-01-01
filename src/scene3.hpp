@@ -5,6 +5,7 @@
 // one is checked before use. rbi/SCENE3.md describes the format. It names no console.
 #pragma once
 #include "mesh_scene.hpp"
+#include <memory>
 
 namespace relay::mesh3 {
 using mesh3d::Bytes; using mesh3d::Json; using mesh3d::Matrix; using mesh3d::Reader; using mesh3d::Texture; using mesh3d::Wrap; using mesh3d::require;
@@ -17,8 +18,29 @@ struct Limits {
     static constexpr size_t draws = 8192, drawn = 1500000; // corners in one picture
     static constexpr size_t moves = 255;
     static constexpr int32_t reach = 1 << 27;
+    static constexpr size_t dots = 16384, laws = 4096, shades = 64, hidden = 8192;
 };
-enum : uint32_t { NORMAL = 1, COLOR = 2, NODES = 8, COORDS = 16, ALL = 0xfff };
+enum : uint32_t { NORMAL = 1, COLOR = 2, NODES = 8, COORDS = 16, ALL = 0xfff, SWARM = 0x1000 };
+// Many small triangles that move by themselves, one step for every packet. All whole numbers, so both ends agree.
+struct Law {
+    std::array<int64_t,3> grow{}, pull{}; // grow in 65536ths of the speed
+    std::vector<std::pair<uint32_t,int64_t>> colors; // each color, and the age at which it ends
+    int64_t life{};
+};
+struct Swarm {
+    struct Dot { bool live{}; std::array<int64_t,3> at{}, speed{}; int64_t age{}; std::shared_ptr<const Law> law; }; // at and speed in 256ths
+    static constexpr int64_t fast = int64_t(1) << 30;
+    std::vector<Dot> dots;
+    std::array<float,12> sides{}; // to the second and third corner as the eye sees it: x, y and z, each so much and so much more with distance
+    void settle(Dot& d) const { if (d.age >= d.law->life) d.live = false; for (auto v : d.at) if (std::abs(v) > int64_t(Limits::reach)*256) d.live = false; }
+    void step() {
+        for (auto& d : dots) if (d.live) {
+            ++d.age;
+            for (int c = 0; c < 3; ++c) { const auto v = d.speed[c]; d.at[c] += v; d.speed[c] = std::clamp(v+((v*d.law->grow[c]) >> 16)+d.law->pull[c],-fast,fast); }
+            settle(d);
+        }
+    }
+};
 struct Mesh {
     uint32_t n{}, has{};
     float scale{};
@@ -30,13 +52,14 @@ struct Mesh {
     std::array<float,8> coordScale{};
     std::vector<uint16_t> tris;
     int nodes = 1;
+    std::shared_ptr<Swarm> swarm; // its corners follow from this
     std::array<float,3> low{}, high{}; // a box around it
     void box() {
         std::array<int32_t,3> a = pos[0], b = a;
         for (const auto& v : pos) for (int c = 0; c < 3; ++c) { a[c] = std::min(a[c],v[c]); b[c] = std::max(b[c],v[c]); }
         for (int c = 0; c < 3; ++c) { low[c] = float(a[c])*scale; high[c] = float(b[c])*scale; }
     }
-    size_t bytes() const { return size_t(n)*(40+coordCount()*8)+tris.size()*2; }
+    size_t bytes() const { return swarm ? swarm->dots.size()*(sizeof(Swarm::Dot)+3*42) : size_t(n)*(40+coordCount()*8)+tris.size()*2; }
     size_t coordCount() const { size_t k = 0; for (auto& c : coord) k += !c.empty(); return k; }
 };
 struct Step {
@@ -72,6 +95,7 @@ struct Draw {
     std::array<int16_t,Limits::colors> color{};
     std::array<uint16_t,Limits::matrices> node{};
     std::array<uint16_t,8> lamp{}, path{};
+    std::vector<uint32_t> hide; // triangles to leave out: how many to pass, how many to skip, and so on
 };
 
 class Scene {
@@ -90,10 +114,11 @@ public:
     // One unpacked packet. A throw leaves a scene that must be thrown away.
     void apply(Bytes raw) {
         Reader r(raw);
-        const auto flags = r.count(3);
+        const auto flags = r.count(7);
+        for (auto& [id,m] : meshes) if (m.swarm) { if (m.swarm.use_count() > 1) m.swarm = std::make_shared<Swarm>(*m.swarm); m.swarm->step(); }
         if (flags & 1) {
             forget(r,textures,[&](const Texture& t) { texels -= t.px.size(); ++changes; });
-            forget(r,meshes,[&](const Mesh& m) { corners -= m.tris.size(); held -= m.bytes(); });
+            forget(r,meshes,[&](const Mesh& m) { corners -= weight(m); held -= m.bytes(); });
             forget(r,styles,[](const Style&) {});
             forget(r,eyes,[](const Eye&) {});
         }
@@ -105,10 +130,12 @@ public:
         }
         for (auto n = r.many(Limits::meshes); n--;) {
             auto m = mesh(r);
-            require(meshes.size() < Limits::meshes && (corners += m.tris.size()) <= Limits::corners && (held += m.bytes()) <= Limits::held);
+            require(meshes.size() < Limits::meshes && (corners += weight(m)) <= Limits::corners && (held += m.bytes()) <= Limits::held);
             meshes.emplace(made[1]++,std::move(m));
         }
         for (auto n = r.many(Limits::meshes); n--;) edit(r);
+        if (flags & 4) swarms(r);
+        for (auto& [id,m] : meshes) if (m.swarm) spread(m);
         for (auto n = r.many(Limits::styles); n--;) {
             const auto text = r.bytes(r.count(Limits::style));
             require(styles.size() < Limits::styles);
@@ -136,6 +163,8 @@ public:
     }
 private:
     uint32_t made[4]{};
+    std::array<std::shared_ptr<const Law>,Limits::laws> laws;
+    static size_t weight(const Mesh& m) { return m.swarm ? m.swarm->dots.size()*3 : m.tris.size(); }
     size_t texels = 0, corners = 0, held = 0;
     std::vector<uint8_t> past;
 
@@ -186,7 +215,8 @@ private:
     static float power(Reader& r) { return float(std::ldexp(1.0,r.between(-60,60))); }
     static Mesh mesh(Reader& r) {
         Mesh m;
-        m.n = uint32_t(r.count(Limits::vertices)); m.has = uint32_t(r.count(ALL));
+        m.n = uint32_t(r.count(Limits::vertices)); m.has = uint32_t(r.count(SWARM));
+        if (m.has == SWARM) return swarm(r,m.n);
         require(m.n && size_t(m.n)*3 <= r.left());
         m.scale = power(r);
         m.pos.resize(m.n); run(r,m.pos); m.box();
@@ -210,6 +240,7 @@ private:
         const auto it = meshes.find(uint32_t(r.count(UINT32_MAX)));
         require(it != meshes.end());
         auto& m = it->second;
+        require(!m.swarm);
         const auto what = uint32_t(r.count(ALL));
         require(what && m.n <= r.left());
         if (what & 1) {
@@ -229,6 +260,96 @@ private:
         for (int j = 0; j < 8; ++j) if (what & (16u << j)) {
             require(m.has & (COORDS << j));
             for (int c = 0; c < 2; ++c) for (auto& v : m.coord[j]) { const int64_t at = int64_t(v[c])+r.between(-2*Limits::reach,2*Limits::reach); require(std::abs(at) <= Limits::reach); v[c] = int32_t(at); }
+        }
+    }
+    static Mesh swarm(Reader& r, size_t size) {
+        require(size && size <= Limits::dots);
+        Mesh m;
+        m.has = COLOR | NODES | COORDS; m.scale = power(r); m.coordScale[0] = power(r);
+        m.swarm = std::make_shared<Swarm>();
+        m.swarm->dots.resize(size);
+        m.coord[0].resize(3);
+        for (auto& c : m.coord[0]) for (auto& v : c) v = r.between(-32767,32767);
+        for (auto& v : m.swarm->sides) { v = r.f(); require(std::abs(v) <= 1e9f); }
+        return m;
+    }
+    // The triangles a swarm is now. Its three corners share a place, and the sides set them apart when it is drawn.
+    static void spread(Mesh& m) {
+        const std::array<std::array<int32_t,2>,3> uv{m.coord[0][0],m.coord[0][1],m.coord[0][2]};
+        size_t n = 0;
+        for (const auto& d : m.swarm->dots) n += d.live;
+        m.n = uint32_t(std::max<size_t>(1,n)*3);
+        m.pos.assign(m.n,{}); m.color[0].resize(m.n); m.node.resize(m.n); m.coord[0].resize(m.n); m.tris.resize(n*3);
+        size_t i = 0;
+        for (const auto& d : m.swarm->dots) if (d.live) {
+            uint32_t c = 0;
+            for (const auto& [color,until] : d.law->colors) if (d.age < until) { c = color; break; }
+            for (int k = 0; k < 3; ++k, ++i) {
+                m.pos[i] = {int32_t(d.at[0] >> 8),int32_t(d.at[1] >> 8),int32_t(d.at[2] >> 8)};
+                m.color[0][i] = {uint8_t(c >> 24),uint8_t(c >> 16),uint8_t(c >> 8),uint8_t(c)};
+                m.tris[i] = uint16_t(i);
+            }
+        }
+        for (i = 0; i < m.n; ++i) { m.node[i] = uint8_t(i%3); m.coord[0][i] = uv[i%3]; }
+        m.box();
+    }
+    Swarm& swarmAt(Reader& r) {
+        const auto it = meshes.find(uint32_t(r.count(UINT32_MAX)));
+        require(it != meshes.end() && it->second.swarm);
+        // A copied scene shares its swarms until one of them changes.
+        if (it->second.swarm.use_count() > 1) it->second.swarm = std::make_shared<Swarm>(*it->second.swarm);
+        return *it->second.swarm;
+    }
+    void swarms(Reader& r) {
+        constexpr int64_t wide = int64_t(1) << 40;
+        auto value = [&](int64_t most) { const auto v = r.s(); require(v >= -most && v <= most); return int64_t(v); };
+        auto named = [&] { const auto& l = laws[r.count(Limits::laws-1)]; require(l != nullptr); return l; };
+        for (auto n = r.many(Limits::laws); n--;) {
+            const auto at = r.count(Limits::laws-1);
+            auto l = std::make_shared<Law>();
+            for (auto& v : l->grow) v = value(1 << 20);
+            for (auto& v : l->pull) v = value(Swarm::fast);
+            const auto shades = r.count(Limits::shades);
+            require(shades);
+            for (size_t i = 0; i < shades; ++i) {
+                const auto c = r.word(); const auto k = int64_t(r.count(1 << 20));
+                require(k || i+1 == shades);
+                l->life = k ? l->life+k : INT64_MAX;
+                l->colors.push_back({c,l->life});
+            }
+            laws[at] = std::move(l);
+        }
+        std::vector<Swarm::Dot*> which;
+        auto slots = [&](Swarm& s) {
+            const auto n = r.count(s.dots.size());
+            require(n <= r.left());
+            which.clear();
+            size_t at = 0;
+            for (size_t i = 0; i < n; ++i) { at += r.count(s.dots.size())+(i ? 1 : 0); require(at < s.dots.size()); which.push_back(&s.dots[at]); }
+        };
+        std::vector<uint8_t> what;
+        for (auto n = r.many(Limits::meshes); n--;) { // mended
+            auto& s = swarmAt(r);
+            slots(s);
+            what.clear();
+            for (auto* d : which) { require(d->live); what.push_back(uint8_t(r.count(15))); }
+            for (int c = 0; c < 3; ++c) for (size_t i = 0; i < which.size(); ++i) if (what[i] & 1) { auto& at = which[i]->at[c]; at += value(wide >> 8)*256; require(std::abs(at) <= wide); }
+            for (int c = 0; c < 3; ++c) for (size_t i = 0; i < which.size(); ++i) if (what[i] & 2) { auto& v = which[i]->speed[c]; v = std::clamp(v+value(4*Swarm::fast),-Swarm::fast,Swarm::fast); }
+            for (size_t i = 0; i < which.size(); ++i) if (what[i] & 4) { which[i]->law = named(); which[i]->age = int64_t(r.count(1 << 30)); }
+            for (size_t i = 0; i < which.size(); ++i) { if (what[i] & 8) which[i]->live = false; else s.settle(*which[i]); }
+        }
+        for (auto n = r.many(Limits::drawn); n--;) { // born
+            auto& s = swarmAt(r);
+            const auto l = named();
+            const bool exact = r.count(1);
+            const auto p = r.count(24), v = r.count(24);
+            std::array<int64_t,3> mid;
+            for (auto& m : mid) m = value(wide);
+            slots(s);
+            for (auto* d : which) { d->live = true; d->law = l; d->age = int64_t(r.count(1 << 30)); }
+            for (int c = 0; c < 3; ++c) for (auto* d : which) { const auto at = value(wide)+mid[c]; require(std::abs(at) <= (wide >> p)); d->at[c] = at*(int64_t(1) << p)*(exact ? 1 : 256); require(std::abs(d->at[c]) <= wide); }
+            for (int c = 0; c < 3; ++c) for (auto* d : which) d->speed[c] = std::clamp(value(Swarm::fast)*(int64_t(1) << v),-Swarm::fast,Swarm::fast);
+            for (auto* d : which) s.settle(*d);
         }
     }
     static double number(const Json& v, double low, double high) { require(v.kind == Json::number && v.n >= low && v.n <= high); return v.n; }
@@ -296,7 +417,7 @@ private:
         for (int i = 0; i < count; ++i) to[i] = uint16_t(r.count(most-1));
     }
     static void change(Reader& r, Draw& d) {
-        const auto m = r.count(31);
+        const auto m = r.count(63);
         if (m & 1) {
             const auto n = r.count(Limits::colors);
             for (size_t i = 0; i < n; ++i) { const int v = (i < d.colors ? d.color[i] : 0)+r.between(-4096,4096); require(v >= -1024 && v <= 1023); d.color[i] = int16_t(v); }
@@ -307,6 +428,7 @@ private:
         if (m & 4) numbers(r,d.node,d.nodes,Limits::nodes);
         if (m & 8) numbers(r,d.lamp,d.lamps,Limits::cells);
         if (m & 16) numbers(r,d.path,d.paths,Limits::cells);
+        if (m & 32) { d.hide.resize(r.many(Limits::hidden)); require(!(d.hide.size() & 1)); for (auto& v : d.hide) v = uint32_t(r.count(Limits::drawn)); }
     }
     void list(Reader& r) {
         std::vector<Draw> now;
@@ -377,6 +499,7 @@ private:
             const auto s = styles.find(d.style); const auto m = meshes.find(d.mesh);
             require(s != styles.end() && m != meshes.end() && eyes.contains(d.eye));
             require((drawn += m->second.tris.size()) <= Limits::drawn && d.nodes >= m->second.nodes);
+            if (!d.hide.empty()) { size_t hidden = 0; for (auto v : d.hide) hidden += v; require(!m->second.swarm && hidden <= m->second.tris.size()/3); }
             for (int i = 0; i < d.nodes; ++i) { const auto& n = nodes[d.node[i]]; require(n.has_value()); for (float v : *n) require(std::isfinite(v)); }
             for (int i = 0; i < d.maps; ++i) require(d.tex[i] < 0 || textures.contains(uint32_t(d.tex[i])));
             require(d.lamps >= s->second.lamps && d.paths >= s->second.paths.size());

@@ -206,9 +206,13 @@ class Raster {
         const auto& s = *job.style; const auto& eye = scene.eyes.at(d.eye);
         struct Node { double m[12], n[9]; } nodes[Limits::matrices];
         const bool turned = m.has & NORMAL;
-        for (int i = 0; i < m.nodes; ++i) {
-            const auto& q = *scene.nodes[d.node[i]]; auto& o = nodes[i];
+        for (int i = 0, n = m.swarm ? 3 : m.nodes; i < n; ++i) {
+            const auto& q = *scene.nodes[d.node[m.swarm ? 0 : i]]; auto& o = nodes[i];
             for (int r = 0; r < 4; ++r) for (int c = 0; c < 3; ++c) o.m[r*3+c] = q[r*4+c];
+            if (m.swarm && i) for (int r = 0; r < 4; ++r) { // the eye looks along -z
+                const auto* side = m.swarm->sides.data()+(i-1)*6; const double z = o.m[r*3+2];
+                for (int c = 0; c < 3; ++c) o.m[r*3+c] += (r == 3 ? double(side[c*2]) : 0)-z*side[c*2+1];
+            }
             if (turned) { // directions turn by the inverse, turned on its side, which is the matrix of cofactors
                 const double* a = o.m;
                 const double k[9] = {a[4]*a[8]-a[5]*a[7],a[5]*a[6]-a[3]*a[8],a[3]*a[7]-a[4]*a[6],a[2]*a[7]-a[1]*a[8],a[0]*a[8]-a[2]*a[6],a[1]*a[6]-a[0]*a[7],a[1]*a[5]-a[2]*a[4],a[2]*a[3]-a[0]*a[5],a[0]*a[4]-a[1]*a[3]};
@@ -216,7 +220,7 @@ class Raster {
                 for (int c = 0; c < 9; ++c) o.n[c] = k[c]*sign;
             }
         }
-        if (m.nodes == 1) { // out of sight altogether?
+        if (m.nodes == 1 && !m.swarm) { // out of sight altogether?
             unsigned all = 31;
             for (int k = 0; k < 8 && all; ++k) {
                 const double v[3] = {k & 1 ? m.high[0] : m.low[0],k & 2 ? m.high[1] : m.low[1],k & 4 ? m.high[2] : m.low[2]};
@@ -270,8 +274,11 @@ class Raster {
                 for (int r = 0; r < 3; ++r) o[12+p*3+r] = float(v[0]*q[r*4]+v[1]*q[r*4+1]+v[2]*q[r*4+2]+q[r*4+3]);
             }
         }
+        size_t from = 0, hidden = 0, work = 0; // what the call leaves out is passed over
         for (size_t i = 0; i < m.tris.size(); i += 3) {
-            if (i%12288 == 0 && (Clock::now() > deadline || part.shapes.size() > faces || part.planes.size() > held)) return false;
+            while (hidden < d.hide.size() && i == from+size_t(d.hide[hidden])*3) { i += size_t(d.hide[hidden+1])*3; from = i; hidden += 2; }
+            if (i >= m.tris.size()) break;
+            if (work++%4096 == 0 && (Clock::now() > deadline || part.shapes.size() > faces || part.planes.size() > held)) return false;
             const auto &A = spots[m.tris[i]], &B = spots[m.tris[i+1]], &C = spots[m.tris[i+2]];
             if (A.out & B.out & C.out & 111) continue;
             const bool cut = (A.out | B.out | C.out) & 16;
