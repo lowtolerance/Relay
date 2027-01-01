@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 lowtolerance
-// Puts SCENE1 behind the ordinary RBI1 framing. A setup that asks for a
+// Puts SCENE1 and SCENE2 behind the ordinary RBI1 framing. A setup that asks for a
 // scene gets the native decoder here. Any other goes to the RBI engine.
 #pragma once
 #include "mesh_raster.hpp"
@@ -77,10 +77,11 @@ public:
         mesh3d::require(setup);
         const auto* version = setup->find("scene");
         const auto* size = setup->find("size");
-        mesh3d::require(version->kind == mesh3d::Json::number && version->n == 1 &&
+        mesh3d::require(version->kind == mesh3d::Json::number && (version->n == 1 || version->n == 2) &&
                        size && size->kind == mesh3d::Json::list && size->items.size() == 2 &&
                        (size->items[0].n == width || size->items[0].n == width/2) &&
                        size->items[1].n*4 == size->items[0].n*3);
+        mesh3d::require(version->n == 1 || size->items[0].n == width); // version 2 is always full size
         const int scale = width/int(size->items[0].n);
         if (const auto* sound = setup->find("sound")) {
             mesh3d::require(sound->kind == mesh3d::Json::number && sound->n == 2);
@@ -90,7 +91,7 @@ public:
         }
         const unsigned cores = std::thread::hardware_concurrency();
         auto canvas = std::make_unique<mesh3d::Raster>(width/scale,height/scale,scale,std::min(3u,cores > 1 ? cores-1 : 0u));
-        model = std::make_unique<mesh3d::Scene>();
+        model = std::make_unique<mesh3d::Scene>(int(version->n));
         raster = std::move(canvas);
     }
     void draw(Bytes packet, Image& image) override {

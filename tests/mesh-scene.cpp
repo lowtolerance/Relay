@@ -194,7 +194,7 @@ int main() try {
     auto feed = [&](std::string_view s) { reply.clear(); t.feed(s); t.snapshot(f); };
     const std::string ack = "\033_RBI1;A;7;0\033\\", nack = "\033_RBI1;N;7;";
     feed("\033[>q");
-    check(reply.find(" SCENE1\033") != reply.npos,"advertised");
+    check(reply.find(" SCENE1 ") != reply.npos,"advertised");
     feed(wire[0]);
     check(reply == ack,"scene setup");
     for (int i = 1; i <= 4; ++i) {
