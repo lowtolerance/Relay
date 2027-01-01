@@ -8,7 +8,7 @@ It adds up to 16 shading steps and 8 pictures, lamps with a place and a cone, di
 
 ## Swarms
 
-With `SWARM1`, a model can be a swarm of small triangles that moves itself one step for every packet, and a call can leave triangles out. TAF-Quake uses both. Packets without them are handled as before.
+With `SWARM1`, a model can be a swarm of small triangles that moves itself one step for every packet, a burst of dots can arrive as one short instruction, and a call can leave triangles out. TAF-Quake uses both. Packets without them are handled as before.
 
 ## Check it
 
@@ -19,8 +19,8 @@ With TAF-Retro beside Relay, or `RELAY_SCENE_ROOT` set, run `node tests/scene3.m
 | Against the JavaScript client, 120 made-up scenes | All 9,119 matrices and 18,946 corners the same |
 | 19,086 broken packets under address and undefined behavior checks | 17,006 refused, the rest drawn, no faults |
 | Shading against values worked out by hand | Steps, comparing, blending, cutouts, depth, sides, a lamp, fog and a picture |
-| Swarms, `tests/swarm3.mjs` and `.cpp`: 150 made-up scenes | All 2,192,064 dots exactly as in JavaScript, and a late joiner agrees |
-| 15,000 broken swarm packets under the same checks | 10,301 refused, the rest moved and drawn, no faults |
+| Swarms, `tests/swarm3.mjs` and `.cpp`: 150 made-up scenes | All 2,303,405 dots exactly as in JavaScript, 28 bursts among them, and a late joiner agrees |
+| 15,000 broken swarm packets under the same checks | 10,291 refused, the rest moved and drawn, no faults |
 | SCENE1 and SCENE2 tests | Scene checks pass. SCENE2's refusal check now uses version 4 |
 
 `tools/scene3-compare.cpp` draws recorded packets beside an emulator's pictures. `tools/scene3-live.cpp` plays a live host with Relay's receiver and renderer, without a window. Both were built on Linux. Results are in TAF-Retro's `experiments/gamecube-scene/README.md`.

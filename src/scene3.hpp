@@ -18,7 +18,7 @@ struct Limits {
     static constexpr size_t draws = 8192, drawn = 1500000; // corners in one picture
     static constexpr size_t moves = 255;
     static constexpr int32_t reach = 1 << 27;
-    static constexpr size_t dots = 16384, laws = 4096, shades = 64, hidden = 8192;
+    static constexpr size_t dots = 16384, laws = 4096, shades = 64, lots = 64, hidden = 8192;
 };
 enum : uint32_t { NORMAL = 1, COLOR = 2, NODES = 8, COORDS = 16, ALL = 0xfff, SWARM = 0x1000 };
 // Many small triangles that move by themselves, one step for every packet. All whole numbers, so both ends agree.
@@ -341,7 +341,31 @@ private:
         for (auto n = r.many(Limits::drawn); n--;) { // born
             auto& s = swarmAt(r);
             const auto l = named();
-            const bool exact = r.count(1);
+            const auto kind = r.count(2);
+            if (kind == 2) { // a burst: places, speeds and laws picked by chance, the same on both ends
+                uint32_t x = r.word();
+                const auto many = r.count(s.dots.size());
+                std::vector<std::shared_ptr<const Law>> pick{l};
+                for (auto k = r.count(Limits::lots-1); k--;) pick.push_back(named());
+                constexpr int64_t room = int64_t(1) << 31;
+                std::array<int64_t,3> at, width, speed, spread;
+                for (auto& q : at) q = value(Limits::reach);
+                for (auto& q : width) q = int64_t(r.count(Limits::reach));
+                for (auto& q : speed) q = value(Swarm::fast);
+                for (auto& q : spread) q = int64_t(r.count(size_t(Swarm::fast)));
+                auto lot = [&](int64_t n) { require(n <= room+1); x = x*1664525u+1013904223u; return int64_t(x >> 16)*n >> 16; };
+                auto d = s.dots.begin();
+                for (size_t k = 0; k < many; ++k, ++d) {
+                    while (d != s.dots.end() && d->live) ++d;
+                    require(d != s.dots.end());
+                    d->live = true; d->age = 0; d->law = pick[size_t(lot(int64_t(pick.size())))];
+                    for (int c = 0; c < 3; ++c) d->at[c] = (at[c]+lot(2*width[c]+1)-width[c])*256;
+                    for (int c = 0; c < 3; ++c) d->speed[c] = std::clamp(speed[c]+lot(2*spread[c]+1)-spread[c],-Swarm::fast,Swarm::fast);
+                    s.settle(*d);
+                }
+                continue;
+            }
+            const bool exact = kind;
             const auto p = r.count(24), v = r.count(24);
             std::array<int64_t,3> mid;
             for (auto& m : mid) m = value(wide);
