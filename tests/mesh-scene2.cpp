@@ -179,7 +179,7 @@ int main() try {
     // The setup asks for a version, and the older one still refuses new flags.
     for (const auto& [setup,good] : {std::pair<std::string,bool>{"{\"setup\":{\"scene\":2,\"size\":[640,480]},\"images\":[]}",true},
                                      {"{\"setup\":{\"scene\":2,\"size\":[320,240]},\"images\":[]}",false},
-                                     {"{\"setup\":{\"scene\":3,\"size\":[640,480]},\"images\":[]}",false}}) {
+                                     {"{\"setup\":{\"scene\":4,\"size\":[640,480]},\"images\":[]}",false}}) {
         struct Other final : rbi::Decoder { void reset() noexcept override {} void start(rbi::Bytes) override {} void draw(rbi::Bytes, Image&) override {} };
         rbi::SceneEngine e(std::make_unique<Other>(),{});
         bool ok = true;

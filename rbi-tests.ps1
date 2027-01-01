@@ -26,9 +26,9 @@ foreach ($case in @('rbi','rbi_pcm','rbi-network','rbi-window')) {
     }
     if ($LASTEXITCODE) { throw "Test failed for $case" }
 }
-# Scenes need a TAF-Retro checkout that holds experiments/n64-scene.
+# Scenes need a TAF-Retro checkout that holds experiments/n64-scene, and experiments/gamecube-scene for the last one.
 if ($env:RELAY_SCENE_ROOT) {
-    foreach ($case in @('mesh-scene','mesh-scene2')) {
+    foreach ($case in @('mesh-scene','mesh-scene2','scene3')) {
         node "tests/$case.mjs"
         if ($LASTEXITCODE) { throw "Fixture generation failed for $case" }
         & $cxx @opts -O2 "tests/$case.cpp" build/terminal.o @libs -o "build/$case.exe"
