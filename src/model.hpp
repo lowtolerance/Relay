@@ -55,6 +55,8 @@ struct Frame {
     std::vector<std::shared_ptr<const Image>> images;
     std::shared_ptr<const std::vector<std::string>> links;
     std::vector<uint64_t> revisions; // per-row monotonically increasing nonzero change stamp
+    uint32_t rbiText=0;  // Session of a picture whose host can send the text behind it, or 0.
+    uint32_t rbiTexts=0; // How many times it has. A later frame may already be showing.
     std::vector<RipRegion> regions;
     std::array<uint32_t,16> ripPalette{};
 };

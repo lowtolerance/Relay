@@ -13,10 +13,13 @@ const cut = large.indexOf('\x1b\\')+2;
 const bad = plain.replace(/(;0;0;)(.)/, (_,p,c)=>p+(c==='A'?'B':'A'));
 const list = [
   header, snapshot, delta, plain, end(42), bad,
-  setup({size:[2048,2048]},[],42), setup({size:[8,8],stream:{sides:1}},[],42),
+  setup({size:[4096,2048]},[],42), setup({size:[8,8],stream:{sides:1}},[],42),
   frame(Buffer.of(1,255,255),42,1), large, large.slice(0,cut), large.slice(cut*2),
   frame(packets[0], 43, 1), setup({size:[0,1]},[],42),
   setup({...config, colors: [1,2,3,4]},[],71),
+  // VIEW1: a large picture, and the two short messages that go with text behind it.
+  setup({size:[1600,960]},[],42), setup({size:[2400,1000]},[],42),
+  '\x1b_RBI1;V;42\x1b\\', '\x1b_RBI1;T;42\x1b\\',
 ];
 mkdirSync('build',{recursive:true});
 writeFileSync('build/rbi-cases.txt',list.join('\n')+'\n');

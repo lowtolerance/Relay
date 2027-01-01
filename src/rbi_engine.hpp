@@ -14,6 +14,7 @@ namespace relay::rbi {
 class Runtime final : public Decoder {
     using Clock = std::chrono::steady_clock;
     static constexpr size_t limit = 4u << 20;
+    static constexpr size_t area = 2359296; // VIEW1. 300 by 120 cells of 8 by 8 pixels fit.
     std::string code;
     Audio audio;
     JSRuntime* rt{};
@@ -128,7 +129,7 @@ public:
         if (code.empty() || json.empty() || json.size() > limit) throw std::runtime_error("RBI setup");
         rt = JS_NewRuntime();
         if (!rt) throw std::bad_alloc();
-        JS_SetMemoryLimit(rt, 64u << 20);
+        JS_SetMemoryLimit(rt, 160u << 20);
         JS_SetMaxStackSize(rt, 512u << 10);
         deadline = Clock::now() + std::chrono::milliseconds(750);
         JS_SetInterruptHandler(rt, [](JSRuntime*, void* p) -> int {
@@ -151,7 +152,7 @@ public:
         if (!p || size != sizeof info) throw std::runtime_error("RBI metadata");
         std::memcpy(info, p, size);
         auto [w,h,rate,channels] = info;
-        if (!w || !h || w > 2048 || h > 2048 || w*h > 524288 || channels > 2 ||
+        if (!w || !h || w > 4096 || h > 4096 || size_t(w)*h > area || channels > 2 ||
             (channels ? rate < 8000 || rate > 192000 : rate != 0)) throw std::runtime_error("RBI dimensions");
     }
     void draw(Bytes packet, Image& image) override {

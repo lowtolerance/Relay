@@ -19,7 +19,7 @@ int main() try {
     std::ifstream in("build/rbi-cases.txt", std::ios::binary);
     std::vector<std::string> cases;
     for (std::string s; std::getline(in,s);) cases.push_back(std::move(s));
-    check(cases.size()==15,"run node tests/rbi-cases.mjs");
+    check(cases.size()==19,"run node tests/rbi-cases.mjs");
     auto code = contents("rbi/engine.js");
     std::string reply;
     auto send = [&](std::string_view s){reply+=s;};
@@ -84,6 +84,25 @@ int main() try {
         feed(cases[2]);
         check(reply.starts_with(nack) && f.images==old && states.size()==accepted,"unsynchronized");
     }
+    // The text behind a picture can change without ending the picture.
+    feed(probe);
+    check(reply.find(" VIEW1")!=std::string::npos,"view token");
+    feed(cases[17]+cases[18]);
+    check(reply.empty() && !f.rbiText && !f.rbiTexts,"view messages without a picture");
+    feed(cases[0]+cases[1]);
+    check(!f.rbiText && !f.rbiTexts,"ordinary host");
+    feed(cases[17]);
+    check(reply.empty() && f.rbiText==42 && !f.rbiTexts,"host announces text");
+    feed("\033[1;1HText\033[2;1H\033[K"+cases[18]);
+    check(f.images.size()==1 && f.rbiTexts==1 && f.cells[0].ch=='T' && f.cells[3].ch=='t',"text arrives behind the picture");
+    feed(cases[2]);
+    check(f.images.at(0)->rbi->sequence==2 && f.rbiText==42 && f.rbiTexts==1,"a new frame keeps the count");
+    feed(cases[4]);
+    check(!f.rbiText && f.images.empty(),"picture ends");
+    feed(cases[15]);
+    check(reply==ack,"large picture");
+    feed(cases[16]);
+    check(reply.starts_with(nack),"picture over the limit");
     feed(cases[0]+cases[9]);
     check(reply==ack && f.images.at(0)->rbi->state.size()==65536,"64 KiB state across APCs");
     t.resize(100,32,8,16);

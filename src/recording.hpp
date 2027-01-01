@@ -31,8 +31,8 @@ using Clock = std::chrono::steady_clock;
 using Path = std::filesystem::path;
 constexpr uint8_t magic[] = {'R', 'L', 'Y', 'R', 'E', 'C', 1, '\n'};
 constexpr uint32_t maxFile = 512u << 20, maxTime = 24 * 60 * 60 * 1000, maxCount = 500000;
-constexpr uint32_t maxRaw = 6u << 20, maxGroup = 12u << 20, maxFrames = 90;
-constexpr size_t maxPixels = 1048576, maxImages = 16, entryBytes = 20, footerBytes = 16;
+constexpr uint32_t maxRaw = 8u << 20, maxGroup = 16u << 20, maxFrames = 90;
+constexpr size_t maxPixels = 2359296, maxImages = 16, entryBytes = 20, footerBytes = 16;
 constexpr uint32_t trailer = 0x31444e45; // END1
 constexpr const char *invalid = "Invalid or damaged Relay recording.";
 inline void check(bool test, const char *message = invalid) {
