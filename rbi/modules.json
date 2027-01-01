@@ -6,6 +6,7 @@
   "RBI/paint.mjs": "31e04fee6facd1ad6bb033a453b02255cc804ab8d80790b0bbb82eef4fc13e4d",
   "RBI/shapes.mjs": "0696de94d0fd11fd95a6339ce86b9423b212548dd6d591de735f77b5c160bf31",
   "RBI/mesh.mjs": "b0f33d412b60d1bb5a9759b8e60f43a6dad9b2cc9ca04a47e23bfffde21a9bf4",
-  "RBI/engine.mjs": "08fa20de1d32a9268b9a28b7d7fb65e851a9674aa6c3e3b463dc737d994ccb4b",
+  "RBI/rgb15.mjs": "80d878b0b9cf2c9342c5d3154dc251f91e0d1159da7411506b00379413e342ef",
+  "RBI/engine.mjs": "282413184b17f873ce146e3707c52cecf23f1bef7239c90fa23f5887ef5bed85",
   "Relay/rbi/bridge.js": "5d06071853e4dacbb82726bcfa566e8a780fdbc594d5527c2540f29d43d17ddf"
 }

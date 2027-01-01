@@ -1,5 +1,6 @@
 #pragma once
 #include "rbi.hpp"
+#include "rgb15.hpp"
 #include <quickjs.h>
 #include <zlib.h>
 #include <opus/opus.h>
@@ -34,6 +35,25 @@ class Runtime final : public Decoder {
         }
     } stream, clips;
     int opusCalls{};
+    static JSValue repairSurface(JSContext* ctx, JSValueConst, int argc, JSValueConst* args) {
+        int32_t w{}, h{};
+        if (argc != 4 || JS_ToInt32(ctx,&w,args[2]) || JS_ToInt32(ctx,&h,args[3]) || w <= 0 || h <= 0)
+            return JS_ThrowTypeError(ctx,"RGB15 dimensions");
+        size_t baseSize{}, size{};
+        auto* base = JS_GetArrayBuffer(ctx,&baseSize,args[0]);
+        if (!base) return JS_EXCEPTION;
+        auto* bytes = JS_GetArrayBuffer(ctx,&size,args[1]);
+        if (!bytes) return JS_EXCEPTION;
+        try {
+            auto result = decodeRgb15({base,baseSize},{bytes,size},uint32_t(w),uint32_t(h));
+            return JS_NewArrayBufferCopy(ctx,reinterpret_cast<const uint8_t*>(result.data()),
+                                         result.size()*sizeof(uint16_t));
+        } catch (const std::bad_alloc&) {
+            return JS_ThrowOutOfMemory(ctx);
+        } catch (...) {
+            return JS_ThrowRangeError(ctx,"Invalid RGB15 repair");
+        }
+    }
     static JSValue decodeOpus(JSContext* ctx, JSValueConst, int argc, JSValueConst* args) {
         auto* self = static_cast<Runtime*>(JS_GetContextOpaque(ctx));
         int32_t channels{}, hz{};
@@ -137,6 +157,8 @@ public:
         if (!ctx) throw std::bad_alloc();
         Value global{ctx, JS_GetGlobalObject(ctx)};
         JS_SetContextOpaque(ctx,this);
+        if (JS_SetPropertyStr(ctx, global.v, "repairSurface", JS_NewCFunction(ctx, repairSurface, "repairSurface", 4)) < 0)
+            throw std::bad_alloc();
         if (JS_SetPropertyStr(ctx, global.v, "decodeOpus", JS_NewCFunction(ctx, decodeOpus, "decodeOpus", 4)) < 0)
             throw std::bad_alloc();
         if (JS_SetPropertyStr(ctx, global.v, "inflateRaw", JS_NewCFunction(ctx, inflatePacket, "inflateRaw", 2)) < 0)

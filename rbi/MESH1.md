@@ -1,14 +1,25 @@
-# MESH1 build
+# MESH1 and RGB15 build
 
-This build advertises MESH1 alongside RBI1. The additional opcode is opt-in
-per session. The same fixed embedded QuickJS program handles legacy sessions.
-No network-delivered JavaScript is used.
+This draft advertises MESH1 and RGB15 alongside RBI1. Each extension is
+opt-in. A board must receive the corresponding capability before enabling
+it in setup. Existing sessions without those settings use their original
+edit set. The board never supplies executable code.
 
-To regenerate the embedded program, check out lowtolerance/RBI at
-2c405e1980e3c6a5414caa390e8bb0ac87a27193 and set RELAY_RBI_ROOT
-to its root. With Node 24 run node rbi/build.mjs from this checkout.
-The generated resource is checked in so regular builds need no RBI checkout.
-The wire layout, resource limits and test suite are in that RBI revision.
+Use Node 24 and set RELAY_RBI_ROOT to lowtolerance/RBI at
+95286df9f5fdd9d281be50493437685817629c34. Run `node rbi/build.mjs`
+in this checkout to regenerate the embedded client. The generated resource
+is checked in. A Windows build needs no external RBI checkout.
 
-The tested Windows engine.js resource had SHA256
-03dd0d8406bff438808b2f105214dd5c4ca8888579b88ef29ee665f6f0cb01fc.
+RGB15 edits repair RGB555 surfaces. The Windows decoder calls a bounded
+C++20 routine for the range-coded work. Both the prior and resulting
+surfaces must pass their checksums. The JS implementation in the fixed
+bundle is available for reference comparisons without native bindings.
+It exceeded the 200 ms per-frame QuickJS limit during development.
+Windows retains that limit and uses the native path.
+
+With the same RBI checkout and a C++20 compiler, run
+`node tests/rgb15.mjs` to compare all five modes and rejection behavior.
+The Windows test used the pinned-key SSH harness in tests/RBI-INTERNET.md.
+
+Embedded resource SHA256
+7b80d322de676417c8d71eba686e09f4a5a308ad49b08be1d95205f77090a53e
