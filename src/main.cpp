@@ -5,6 +5,7 @@
 #include "rip_icons.hpp"
 #include "indexed.hpp"
 #include "rbi_engine.hpp"
+#include "mesh_engine.hpp"
 #include "capture.hpp"
 #include "desktop.hpp"
 #include "playback.hpp"
@@ -1018,10 +1019,10 @@ struct App {
             audio.submit(payload);
         });
         if (board.profile == 0)
-            terminal->setRbi(rbi::decoder(resource(ID_RBI), [this](const int16_t* p, size_t n, int rate, int channels) {
+            terminal->setRbi(rbi::withScenes(rbi::decoder(resource(ID_RBI), [this](const int16_t* p, size_t n, int rate, int channels) {
                 if (n) ++audioCommands;
                 audio.rbi(p,n,rate,channels);
-            }));
+            })));
         terminal->setBell([this]() {
             auto now = GetTickCount();
             if (now - lastBell > 150) {
