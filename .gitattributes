@@ -1,0 +1,7 @@
+* text=auto eol=lf
+# Preserve CP437, SAUCE records, binary protocol streams and native resources.
+*.ans binary
+*.taf binary
+*.rgb binary
+*.qwk binary
+*.ico binary
