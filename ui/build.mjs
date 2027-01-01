@@ -1,0 +1,13 @@
+import {resolve} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+const root=resolve(process.env.RELAY_TAF_ROOT||'../TAF');
+const ui=fileURLToPath(new URL('.',import.meta.url));
+const {build}=await import(pathToFileURL(resolve(root,'node_modules/esbuild/lib/main.js')));
+const r=await build({entryPoints:[resolve(ui,'relay.jsx')],absWorkingDir:root,alias:{'taf':resolve(root,'src')},jsxFactory:'h',jsxFragment:'Fragment',bundle:true,platform:'neutral',format:'iife',minify:true,target:'es2022',metafile:true,write:false,charset:'ascii'});
+const bundle=r.outputFiles[0].contents;
+const sources=Object.keys(r.metafile.inputs).filter(p=>p.startsWith('src/')).sort();
+console.log(sources.length,'TAF modules',bundle.length,'bytes');
+writeFileSync(resolve(ui,'relay.js'),bundle);
+writeFileSync(resolve(ui,'modules.json'),JSON.stringify(Object.fromEntries(sources.map(p=>[p,createHash('sha256').update(readFileSync(resolve(root,p))).digest('hex')])),null,2)+'\n');

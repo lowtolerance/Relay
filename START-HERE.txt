@@ -1,0 +1,225 @@
+TAF Relay Native 0.11.0  /  Windows x64 preview
+==============================================
+
+For a source checkout, follow the Windows build steps in README.md
+and run build\TAF-Relay-Native.exe. For a binary package, extract it
+into its own folder and run TAF-Relay-Native.exe.
+No installation or elevation is required. This build is unsigned.
+
+Upgrading from 0.8 or earlier
+-----------------------------
+Back up %LOCALAPPDATA%\TAF Relay Native before using the new protocols.
+Keep the backup private. Older versions may misinterpret new entries.
+Restore your backup before opening that directory in an older version.
+
+Start with the TAF interface
+----------------------------
+F2   Boards     / searches, Tab filters, R sorts, S marks a favorite
+F3   Mail       Press O and open Northstar.qwk. Try searching for ferry.
+F4   Scripts    Press O to review Relay-Example.relay.
+F5   Art        Choose a local folder or preview the four included works.
+F6   Replay     Open a saved recording.
+F7   Files      Check transfers across tabs.
+F8   Settings   Preview a palette, set an accent and choose fade, wipe
+                or instant navigation. Press S to save or Esc to cancel.
+
+Keep the .ans files next to the executable for the full starter gallery.
+Press F5, select Meridian and press I for credits or Enter for playback.
+
+To try offline replies, open Northstar.qwk in Mail. Press Enter to read,
+R to reply and F9 to queue. E in the Outbox exports a local .REP file.
+Queued replies are held in memory. No replies are sent automatically.
+See REPLIES.md before using a real mail packet.
+
+These keys work on the home pages. During a call Ctrl+Shift+F8 opens
+script review. F9 asks before sending commands. Esc stops a running
+script. Never store a password in a .relay file. See WORKSPACE.md.
+
+Your first call
+---------------
+Select a board with the arrows and press Enter to review its settings.
+Use D for the full directory. Choose the protocol before setting a
+custom port, profile or screen size. Changing protocol resets those fields.
+For WS or WSS enter host/path without a scheme or query. Set the port
+separately. WSS checks the server certificate. WS sends plain text.
+Use a raw terminal endpoint. Read WEBSOCKET.md for details.
+For Telnet TLS, raw TCP or TLS, RLogin and serial, see CONNECTIONS.md.
+For a serial call enter a COM device and its baud rate. Relay uses 8N1.
+
+  Nightline      nightlinebbs.com, SSH 22, your handle, TAF Auto / Kitty
+  Low bandwidth  TAF / UTF-8 text, 16 colors, 80 x 25
+  DOS boards     ANSI 16 / CP437, 80 x 25, automatic VGA
+  Commodore      PETSCII / Commodore, 40 x 25
+  Atari 8-bit    ATASCII / Atari, 40 x 24
+  RIP menus      RIP / ANSI graphics, 80 x 25
+  Synchronet     CTerm / CP437 + audio, 80 x 25
+  Unix shells    Truecolor / UTF-8 or 256 colors / UTF-8
+  DEC hosts      VT100, VT220 or VT320, 80 x 25 or 132 x 43
+
+Use Find a board to filter by name, group or address. Favorites appear
+first. Save board stores the settings without connecting. A blank SSH
+username is allowed when saving. Enter it before dialing.
+
+Choose ANSI saves a local artwork thumbnail. Relay counts connected
+calls, time and bytes received per saved address and account. Save last
+screen is off by default. Enabling it can show sensitive text next time
+the directory opens. Uncheck it to erase that screen. See DIRECTORY.md.
+
+Open Keys and preferences to map function keys, add text macros or set
+the font, baud emulation, CRT effects, VSync and sound for one board.
+Save the board as well if this is a new address. See PREFERENCES.md.
+
+To bring over a SyncTERM list, open the directory and select Import
+SyncTERM. Review the entries and choose a group. You can try the included
+Relay-Examples.lst first. Existing entries are skipped. See IMPORT.md.
+
+On a Commodore board, try PETSCII / Text start if words look like
+graphics. Both PETSCII modes obey later character set changes. The
+Atari ST bitmap font differs from an 8-bit Atari ROM.
+
+For SSH, compare the first fingerprint with the one supplied by the
+operator. A changed key stops login. Only forget a key after checking
+the replacement. Telnet exposes your input, including passwords.
+
+Tabs and calls
+--------------
+Use the + button or Ctrl+Shift+T to open a new tab. Press Enter to pick
+a board. You can run 12 tabs per window. Each has its own connection,
+terminal, scrollback, transfer engine and recorder. Click a tab, press
+Ctrl+Tab or use Alt+1 through Alt+9. A gold dot signals new output in an
+inactive tab. Green means connected and red means recording. Purple is
+a replay. A small tab may show its number in the corresponding color.
+
+Ctrl+Shift+X puts two tabs side by side. Ctrl+Shift+Y stacks them.
+If there is only one tab, a new one opens beside it. Click in a pane
+or press Ctrl+Shift+K to switch. A green underline marks the active tab
+and blue marks the other visible tab. Drag the divider to resize.
+Selecting a hidden tab replaces the focused pane. Ctrl+Shift+Z expands
+the focused pane. The other session stays open in its tab.
+
+Ctrl+Shift+A opens a separate ANSI gallery with Signal.ans. Press
+Ctrl+O to select artwork, Space to pause and F1 for SAUCE credits.
+The gallery works offline. See GALLERY.md.
+
+To hang up and keep a screen for review, press Ctrl+Shift+W. Press it
+again to go home. Use Ctrl+Shift+Q, middle-click or the tab's x to close
+that tab. Closing the whole window asks before disconnecting any calls.
+In fullscreen the tab strip is hidden. The keyboard shortcuts still work.
+
+Saved passwords and login steps
+-------------------------------
+After checking the SSH key on your first call, open the directory,
+select your account and choose Saved passwords. Automatic use starts
+off. Choose Login automation to set up a script of up to 12 steps with
+alternate prompts, waits, delays and optional actions. You can edit both from a connected tab's right-click menu.
+
+For key-based login, first verify the server key and make sure the board
+has your public key. Click SSH key in the directory to associate your
+private key file. Relay asks for the passphrase locally if needed. A
+failed key does not fall back to a password. See SSH-KEYS.md.
+
+Only public responses belong in a login step. For a second password
+prompt after SSH, save a separate BBS password and choose its protected
+action. Telnet has no access to saved passwords. If you take over by
+typing, the automation stops. See VAULT.md and LOGIN.md.
+
+Record and replay
+-----------------
+Sign in first. Press Ctrl+Shift+B, confirm and choose a NEW .rly file.
+Use the same keys to finish. The recording contains the visible text
+and graphics, including any echoed input. It is unencrypted. Keep it
+private. No audio, keystroke log or SSH dialogue is stored.
+
+In a free tab press Ctrl+Shift+O. Space pauses or resumes. Left and
+Right move five seconds. Home and End jump. Up and Down adjust speed.
+Esc leaves the player. See RECORDING.md for limits and privacy details.
+
+Right-click inside the terminal
+-------------------------------
+Hold Shift when the board captures your mouse. The menu includes
+fonts, CRT effects, baud emulation, sound, transfers and VSync.
+VSync, CRT effects and remote audio start off. The bell is separate.
+Select Unlimited baud for games. Baud emulation paces incoming text
+locally and disengages if the backlog exceeds 1 MiB.
+
+Select Sound, then ANSI music and board effects to allow playback.
+FM voice applies to future ANSI notes. Disable board audio to stop it.
+Enable sound before dialing so the board sees support when it asks.
+Use CTerm for boards that check for it. Keep TAF Auto on Nightline.
+A terminal bell and a queued sound effect use separate controls.
+
+In RIP mode the pointer changes over a menu control. Release the left
+button over the same control to send its command. You can also type
+the assigned letter or press Enter for the default button. Hold Shift
+to select text instead. Buttons can submit a command immediately.
+
+For icon packs, select RIP in the directory and use RIP icon folder.
+Treat questions from a RIP form as remote input. Never enter a password
+in a form. You can cancel before submission.
+
+Use Sound > Stop playback and clear cache to silence queued tracks.
+Disable ANSI music and board effects to prevent further playback.
+See AUDIO.md, MIDI.md, RIP.md, ICONS.md and DEC.md for details.
+
+Shortcuts
+---------
+Ctrl+Shift+D       Board directory
+Ctrl+Shift+T / Q   New tab / close tab
+Ctrl+Tab           Next tab (add Shift for previous)
+Alt+1 through 9    Select a numbered tab
+Ctrl+Shift+N       Open another window
+Ctrl+Shift+X / Y   Split side by side / top and bottom
+Ctrl+Shift+K / Z   Switch pane / return to one pane
+Ctrl+Shift+A       ANSI gallery
+Ctrl+Shift+E       Keys and preferences
+Ctrl+Shift+J       File transfers across all tabs
+Ctrl+Shift+P       Pause or resume login steps (Esc cancels)
+Ctrl+Shift+B / O   Start or stop recording / open replay
+Ctrl+Shift+L       Redial while disconnected
+Ctrl+Shift+S       Save the terminal image as PNG
+Ctrl+Shift+I       Show session and TAF graphics details
+Ctrl+Shift+W       Hang up, then return home when disconnected
+Ctrl+Shift+Enter   Toggle fullscreen
+Ctrl+Shift+H       Shortcut help
+Ctrl+Plus/Minus/0  Zoom in, out or reset in Fit window
+Shift+PgUp/PgDn    Scroll by a screen
+Shift+Home/End     Oldest line or return to live
+Ctrl+Shift+F/G     Find text or find an earlier match
+Drag               Select text. Hold Alt for a rectangle
+Ctrl+Shift+C/V     Copy selection or visible text, or paste
+Ctrl+click         Review an HTTP or HTTPS link before opening
+Ctrl+Shift+U/R     ZMODEM upload or receive
+Esc                Cancel an active transfer
+
+Right-click and choose Save screen to export visible text or ANSI
+colors. Use PNG for RIP or pixel graphics. Check captures for sensitive
+information before sharing them. See CAPTURE.md for details.
+
+Sending and receiving files
+---------------------------
+Choose the matching protocol on the board and in Relay. You can also
+drop files on the window, select a protocol and confirm the upload.
+For incoming ZMODEM, approve the offer and choose the folder. Keep
+the .part file if you want to resume later. Relay checks the partial
+prefix with the peer and refuses to overwrite a complete file.
+
+Press Ctrl+Shift+J for active transfers and the latest 192 results
+across all tabs in this window. Upload and Receive act on the current
+tab. Cancel transfer acts on the selected job. XMODEM saves files as
+download.bin and keeps padding. See TRANSFERS.md for protocol and filename restrictions.
+
+Local data and diagnostics
+--------------------------
+Relay stores up to 1,024 connections, trusted SSH fingerprints, font,
+CRT and board audio choices in %LOCALAPPDATA%\TAF Relay Native\boards.ini.
+Call statistics are readable. Optional credentials, login steps,
+preferences, macros and thumbnails use Windows current-user DPAPI.
+Credentials use separate encrypted files. Login sequences are encrypted
+in the INI. Board addresses, user names, profile labels and associated
+key file paths remain readable. Your private key stays in its file.
+Any software running under your account can potentially access your data.
+Scrollback and transfer history stay in memory. D3D11 indicates hardware rendering. WARP and GDI are software
+fallbacks. The status bar counts incoming payload and display updates.
+
+TESTING.md covers live and local checks. VISUAL.md explains the fonts.
+Keep FONT-LICENSES.txt and THIRD-PARTY.txt with the executable.

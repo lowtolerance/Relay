@@ -1,0 +1,56 @@
+# Local builds and dependencies
+/build/
+/sdk/
+node_modules/
+*.exe
+*.dll
+*.o
+*.obj
+*.pdb
+.vs/
+*.user
+*.log
+*.tmp
+*.bak
+.env
+.env.*
+
+# Local profiles, account data and keys
+TAF Relay Native/
+boards.ini
+boards.pre-import-*
+*.dpapi
+*.pem
+*.key
+*.ppk
+*.pfx
+*.p12
+.ssh/
+id_ed25519
+id_rsa
+*.lst
+!/Relay-Examples.lst
+*.relay
+!/Relay-Example.relay
+
+# Session recordings, offline mail and test captures
+*.rly
+*.[qQ][wW][kK]
+!/assets/Northstar.qwk
+*.[rR][eE][pP]
+/dual/
+/dual-key/
+/received/
+/outbound/
+/ssh-files/
+/tel-files/
+/screen
+/next
+/action
+/result
+/failure
+/status
+/tel-screen
+/ssh-screen
+/tour.dat
+/Relay-benchmark.txt

@@ -1,0 +1,12 @@
+810 DIALOGEX 0,0,320,133
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_SETFONT | DS_CENTER
+CAPTION "Relay   /   Unlock SSH private key"
+FONT 10,"Segoe UI"
+BEGIN
+ LTEXT "",811,12,9,296,28,SS_NOPREFIX
+ LTEXT "Private key &passphrase", -1,12,39,296,12
+ EDITTEXT 812,12,53,296,17,ES_PASSWORD | ES_AUTOHSCROLL
+ LTEXT "Relay uses this locally for one connection. It is never saved or sent to the board.",-1,12,76,296,26
+ PUSHBUTTON "Cancel",IDCANCEL,146,105,79,18
+ DEFPUSHBUTTON "Unlock",IDOK,231,105,77,18
+END

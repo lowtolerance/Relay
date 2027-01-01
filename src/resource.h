@@ -1,0 +1,57 @@
+#define ID_RELAY 1
+#define ID_COAST 101
+#define ID_GRID 102
+#define ID_BITMAP 103
+#define ID_CALL 200
+#define ID_PASS 201
+#define ID_FIND 202
+#define IN_FIND 313
+#define IN_HOST 301
+#define IN_PORT 302
+#define IN_USER 303
+#define IN_MODE 304
+#define IN_PROTO 305
+#define IN_RECENT 306
+#define IN_LABEL 307
+#define IN_SECRET 308
+#define IN_FORGET 309
+#define IN_SIZE 310
+#define IN_REMOVE 311
+#define IN_TIP 312
+
+#define IN_NICK 314
+#define IN_GROUP 315
+#define IN_PIN 316
+#define IN_SAVE 317
+#define IN_FILTER 318
+#define IN_ICONS 319
+#define ID_RIPINPUT 203
+#define IN_BOARDNAME 320
+
+#define IN_VAULT 321
+#define IN_STEPS 322
+#define IN_IMPORT 323
+#define IN_KEYS 324
+#define ID_MANAGER 840
+#define MG_SUMMARY 841
+#define MG_LIST 842
+#define MG_ACTIVE 843
+#define MG_SWITCH 844
+#define MG_CANCEL 845
+#define MG_CLEAR 846
+#define MG_DETAIL 847
+#define MG_PROTOCOL 848
+#define MG_SEND 849
+#define MG_RECV 850
+
+#define IN_CARD 950
+#define IN_ART 951
+#define IN_CLEARART 952
+#define IN_PREVIEW 953
+#define IN_RESETSTATS 954
+#define IN_PREFS 955
+#define IN_ENDPOINT 956
+#define IN_NUMBER 957
+#define IN_USERNAME 958
+
+#define ID_WORKSPACE 990

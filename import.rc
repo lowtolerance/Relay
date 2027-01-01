@@ -1,0 +1,20 @@
+780 DIALOGEX 0, 0, 438, 302
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Import SyncTERM directory"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "",781,12,9,414,14,SS_NOPREFIX
+    LTEXT "&Filter",-1,12,30,25,12
+    EDITTEXT 782,39,27,231,16,ES_AUTOHSCROLL
+    PUSHBUTTON "&Select shown",783,277,26,72,18
+    PUSHBUTTON "C&lear shown",784,354,26,72,18
+    LTEXT "Click a board or press Space to toggle it. Selections stay in place when you filter.",-1,12,50,414,12
+    LISTBOX 785,12,65,414,130,LBS_MULTIPLESEL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP | WS_BORDER
+    LTEXT "",786,12,200,414,13,SS_NOPREFIX
+    LTEXT "&Group",-1,12,220,32,12
+    EDITTEXT 787,47,217,175,16,ES_AUTOHSCROLL
+    LTEXT "Leave blank for no group. Avoid the | character.",-1,231,220,195,13
+    LTEXT "Only board names, addresses, SSH usernames and display settings are imported. Passwords, keys and scripts stay out. Relay backs up its directory first and leaves the SyncTERM file untouched.",-1,12,240,414,28
+    DEFPUSHBUTTON "&Import selected",IDOK,267,274,88,19
+    PUSHBUTTON "Cancel",IDCANCEL,361,274,65,19
+END

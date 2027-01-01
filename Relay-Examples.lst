@@ -1,0 +1,23 @@
+[Nightline - SSH]
+Address=nightlinebbs.com
+Port=22
+ConnectionType=SSH
+TerminalType=xterm-kitty
+
+[Nightline - ANSI]
+Address=nightlinebbs.com
+Port=23
+ConnectionType=Telnet
+ScreenMode=80x25
+
+[Vertrauen]
+Address=vert.synchro.net
+Port=23
+ConnectionType=Telnet
+ScreenMode=80x25
+
+[The Windows Source BBS]
+Address=bbs.windowssourcebbs.com
+Port=2323
+ConnectionType=Telnet
+ScreenMode=80x25

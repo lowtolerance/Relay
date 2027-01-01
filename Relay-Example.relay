@@ -1,0 +1,13 @@
+# Sample for a board that uses F for files and Space to continue.
+# Review the prompts and the menu key before running on any real board.
+wait 15 "Main Menu" or "File Areas" goto files
+delay 250
+key f
+label files
+wait 10 "File Areas"
+repeat 3
+    wait 5 "More?" or "End of list" goto done timeout done
+    key space
+end
+label done
+stop
