@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 lowtolerance
 // Puts SCENE1 behind the ordinary RBI1 framing. A setup that asks for a
 // scene gets the native decoder here. Any other goes to the RBI engine.
 #pragma once

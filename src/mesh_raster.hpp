@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 lowtolerance
 // Draws a mesh_scene.hpp scene into ordinary pixels. It runs on the CPU so the
 // result takes the same path as every other RBI picture: Direct3D, the
 // software fallback, captures and recordings all see the same thing.

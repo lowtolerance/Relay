@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 lowtolerance
 // SCENE1: retained meshes, matrices, textures and shading steps. This half
 // unpacks packets and keeps the scene. mesh_raster.hpp draws it. Every
 // number here comes from the network, so each one is checked before use.
