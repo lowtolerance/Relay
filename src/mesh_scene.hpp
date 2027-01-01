@@ -4,6 +4,8 @@
 // unpacks packets and keeps the scene. mesh_raster.hpp draws it. Every
 // number here comes from the network, so each one is checked before use.
 // The format comes from TAF-Retro's experiments/n64-scene. It names no console.
+// Version 2 adds depth as 1/w, second corner colors, every blend, table fog,
+// sorted see-through faces, hidden ranges, and edits to a mesh already here.
 #pragma once
 #include "rbi.hpp"
 #include <zlib.h>
@@ -33,6 +35,8 @@ struct Limits {
     static constexpr size_t lamps = 1024, lights = 8, matrices = 15, nodes = 8192;
     static constexpr size_t draws = 8192, drawn = 300000; // corners in one picture
     static constexpr size_t moves = 255, clouds = 4, dots = 8192;
+    static constexpr size_t texels2 = 16u << 20, texture2 = 1u << 20, hides = 4096; // version 2
+    static constexpr int32_t reach = 1 << 26; // how far out a version 2 corner may sit
 };
 inline void require(bool ok) {
     if (!ok) throw std::runtime_error("Invalid scene packet");
@@ -45,18 +49,22 @@ struct Texture {
     std::vector<uint32_t> px; // r in the low byte, then g, b, a
 };
 struct Vertex {
-    int16_t x, y, z, s, t;
+    int32_t x, y, z;
+    int16_t s, t;
     uint8_t c[4]; // color, or a direction in the first three
     uint8_t node;
 };
 struct Mesh {
     std::vector<Vertex> v;
     std::vector<uint16_t> tris;
+    std::vector<std::array<uint8_t,4>> second;     // version 2, or empty
+    std::vector<std::array<int32_t,3>> before;     // places one edit ago
     int nodes{}; // one more than the largest matrix a corner uses
 };
 // Sources for the steps (a - b) * c + d. The .a forms repeat alpha.
 enum Source : uint8_t { last, tex0, tex1, flat, shade, env, one, zero, noise, mixf,
                         lastA, tex0A, tex1A, flatA, shadeA, envA, sources };
+struct Fog2 { std::array<float,4> table{}, vertex{}; float density{}; std::array<std::array<float,2>,128> at{}; };
 struct Style {
     enum Kind : uint8_t { draw, clear, cloud } kind{};
     struct Stage { Source color[4], alpha[4]; };
@@ -72,6 +80,9 @@ struct Style {
     std::array<float,4> scissor{};
     std::array<float,2> scale{};
     std::optional<std::array<float,2>> fogZ;
+    // Version 2.
+    int src = 1, dst = 0, cmp = 7;
+    bool sort{}, second{}, table{}, vertex{};
 };
 struct Eye { Matrix p{}; std::array<float,6> view{}; };
 struct Lamps {
@@ -90,6 +101,7 @@ struct Draw {
     std::array<int64_t,10> box{};
     std::array<uint16_t,Limits::matrices> nodes{};
     uint8_t count{};
+    std::vector<std::array<uint32_t,2>> hide; // version 2: first triangle and how many
 };
 
 // Styles arrive as short JSON. This reads just what they hold.
@@ -251,14 +263,17 @@ public:
     std::vector<Draw> draws;
     std::array<std::vector<Dot>,Limits::clouds> clouds;
     bool gamma{};
+    int version = 1;
+    Fog2 fog;
 
+    explicit Scene(int v = 1) : version(v) {}
     void next(Bytes packet) { apply(inflatePacket(packet)); }
 
     // One unpacked packet. A throw leaves a scene that must be thrown away.
     void apply(Bytes raw) {
         Reader r(raw);
         const auto flags = r.u();
-        require(flags < 4);
+        require(flags < (version > 1 ? 16 : 4));
         gamma = flags & 1;
         if (flags & 2) {
             forget(r,textures,[&](const Texture& t) { texels -= t.px.size(); });
@@ -267,19 +282,26 @@ public:
             forget(r,eyes,[](const Eye&) {});
         }
         for (auto n = r.many(Limits::textures); n--;) {
-            auto t = picture(r);
-            require(textures.size() < Limits::textures && (texels += t.px.size()) <= Limits::texels);
+            auto t = picture(r,version);
+            require(textures.size() < Limits::textures && (texels += t.px.size()) <= (version > 1 ? Limits::texels2 : Limits::texels));
             textures.emplace(made[0]++,std::move(t));
         }
         for (auto n = r.many(Limits::meshes); n--;) {
-            auto m = mesh(r);
+            auto m = mesh(r,version);
             require(meshes.size() < Limits::meshes && (corners += m.tris.size()) <= Limits::corners);
             meshes.emplace(made[1]++,std::move(m));
+        }
+        if (flags & 4) for (auto n = r.many(Limits::meshes); n--;) edit(r);
+        if (flags & 8) {
+            auto color = [&](auto& c) { for (auto& v : c) v = float(r.byte()/255.0); };
+            color(fog.table); color(fog.vertex);
+            fog.density = r.f();
+            for (int k = 0; k < 2; ++k) for (auto& v : fog.at) v[k] = float(r.byte()/255.0);
         }
         for (auto n = r.many(Limits::styles); n--;) {
             const auto text = r.bytes(r.count(Limits::style));
             require(styles.size() < Limits::styles);
-            styles.emplace(made[2]++,style(Json::parse({reinterpret_cast<const char*>(text.data()),text.size()})));
+            styles.emplace(made[2]++,style(Json::parse({reinterpret_cast<const char*>(text.data()),text.size()}),version));
         }
         for (auto n = r.many(Limits::eyes); n--;) {
             Eye e;
@@ -337,12 +359,12 @@ private:
         }
     }
     static uint32_t pack(uint32_t big) { return big>>24 | (big>>8 & 0xff00) | (big<<8 & 0xff0000) | big<<24; }
-    static Texture picture(Reader& r) {
+    static Texture picture(Reader& r, int version) {
         Texture t;
         t.w = int(r.count(Limits::side)); t.h = int(r.count(Limits::side));
-        const auto wrap = r.count(8), kind = r.count(2);
+        const auto wrap = r.count(8), kind = r.count(version > 1 ? 3 : 2);
         const size_t w = t.w, h = t.h, n = w*h;
-        require(n && n <= Limits::texture);
+        require(n && n <= (version > 1 ? Limits::texture2 : Limits::texture));
         t.x = Wrap(wrap%3); t.y = Wrap(wrap/3);
         if (kind < 2) {
             uint32_t pal[256]{};
@@ -357,6 +379,18 @@ private:
                 require(at < colors);
                 t.px[y*w+x] = pal[at];
             }
+        } else if (kind == 3) { // up to 256 squares of four pixels
+            require(!(w & 1) && !(h & 1));
+            const auto squares = r.count(255)+1;
+            const auto book = r.bytes(squares*16), b = r.bytes(n/4);
+            t.px.resize(n);
+            for (size_t y = 0; y < h; ++y) for (size_t x = 0; x < w; ++x) {
+                const size_t q = b[y/2*(w/2)+x/2], k = (y&1)*2+(x&1);
+                require(q < squares);
+                uint32_t c = 0;
+                for (size_t j = 0; j < 4; ++j) c |= uint32_t(book[(j*4+k)*squares+q]) << j*8;
+                t.px[y*w+x] = c;
+            }
         } else {
             const auto b = r.bytes(n*4);
             t.px.resize(n);
@@ -369,13 +403,47 @@ private:
         }
         return t;
     }
-    static Mesh mesh(Reader& r) {
+    void edit(Reader& r) {
+        const auto it = meshes.find(uint32_t(r.count(UINT32_MAX)));
+        require(version > 1 && it != meshes.end());
+        auto& m = it->second;
+        const auto what = r.count(7);
+        require(what && m.v.size() <= r.left());
+        if (what & 1) {
+            // Places are guessed from the last step.
+            std::vector<std::array<int32_t,3>> now(m.v.size());
+            for (size_t i = 0; i < now.size(); ++i) now[i] = {m.v[i].x,m.v[i].y,m.v[i].z};
+            const auto& old = m.before.empty() ? now : m.before;
+            int32_t Vertex::*const part[] = {&Vertex::x,&Vertex::y,&Vertex::z};
+            for (int c = 0; c < 3; ++c) for (size_t i = 0; i < now.size(); ++i) {
+                const int64_t at = 2*int64_t(now[i][c])-old[i][c]+r.between(-Limits::reach*4,Limits::reach*4);
+                require(std::abs(at) <= Limits::reach);
+                m.v[i].*part[c] = int32_t(at);
+            }
+            m.before = std::move(now);
+        }
+        if (what & 2) for (int c = 0; c < 4; ++c) for (auto& v : m.v) v.c[c] = uint8_t(v.c[c]+r.byte());
+        if (what & 4) {
+            m.second.resize(m.v.size());
+            for (int c = 0; c < 4; ++c) for (auto& v : m.second) v[c] = uint8_t(v[c]+r.byte());
+        }
+    }
+    static Mesh mesh(Reader& r, int version) {
         Mesh m;
         const auto n = r.count(Limits::vertices);
         require(n && n*9 <= r.left()); // five numbers and four color bytes each
         m.v.resize(n);
-        int16_t Vertex::*const part[] = {&Vertex::x,&Vertex::y,&Vertex::z,&Vertex::s,&Vertex::t};
-        for (auto p : part) {
+        int32_t Vertex::*const place[] = {&Vertex::x,&Vertex::y,&Vertex::z};
+        const int32_t most = version > 1 ? Limits::reach : 32767;
+        for (auto p : place) {
+            int64_t at = 0;
+            for (auto& v : m.v) {
+                at += r.between(-2*most-1,2*most+1);
+                require(at >= -int64_t(most)-1 && at <= most);
+                v.*p = int32_t(at);
+            }
+        }
+        for (auto p : {&Vertex::s,&Vertex::t}) {
             int64_t at = 0;
             for (auto& v : m.v) {
                 at += r.between(-65535,65535);
@@ -387,6 +455,10 @@ private:
         for (auto& v : m.v) v.node = 0;
         if (r.count(1)) for (auto& v : m.v) { v.node = r.byte(); require(v.node < Limits::matrices); }
         for (const auto& v : m.v) m.nodes = std::max(m.nodes,v.node+1);
+        if (version > 1 && r.count(1)) {
+            m.second.resize(n);
+            for (int c = 0; c < 4; ++c) for (auto& v : m.second) v[c] = r.byte();
+        }
         const auto tris = r.count(Limits::drawn/3);
         require(tris*3 <= r.left());
         m.tris.resize(tris*3);
@@ -415,7 +487,7 @@ private:
         require(false);
         return {};
     }
-    static Style style(const Json& j) {
+    static Style style(const Json& j, int version) {
         Style o;
         require(j.kind == Json::object);
         if (j.find("clear")) { o.kind = Style::clear; return o; }
@@ -440,6 +512,19 @@ private:
                     {"env",env},{"one",one},{"zero",zero},{"lod",zero},{"mixf",mixf}});
             }
             o.stages.push_back(q);
+        }
+        if (version > 1) {
+            enum class Fogs { none, table, vertex };
+            const auto fog = name<Fogs>(s->find("fog"),{{"",Fogs::none},{"table",Fogs::table},{"vertex",Fogs::vertex}});
+            o.table = fog == Fogs::table; o.vertex = fog == Fogs::vertex;
+            o.cut = name<Style::Cut>(s->find("cut"),{{"",Style::Cut::none},{"level",Style::Cut::level}});
+            o.level = float(number(s->find("level"),0,255))/255;
+            o.src = int(number(s->find("src"),0,7)); o.dst = int(number(s->find("dst"),0,7)); o.cmp = int(number(s->find("cmp"),0,7));
+            o.write = truth(s->find("write")); o.smooth = truth(s->find("smooth")); o.flat = truth(s->find("flat"));
+            o.sort = truth(s->find("sort")); o.second = truth(s->find("second"));
+            o.cull = int(number(s->find("cull"),0,3));
+            if (auto* v = j.find("scale")) o.scale = numbers<2>(v,65536);
+            return o;
         }
         o.fog = name<Style::Fog>(s->find("fog"),{{"",Style::Fog::none},{"shade",Style::Fog::shade},{"fixed",Style::Fog::fixed}});
         o.blend = name<Style::Blend>(s->find("how"),{{"solid",Style::Blend::solid},{"mix",Style::Blend::mix},{"add",Style::Blend::add}});
@@ -471,8 +556,8 @@ private:
         if (at >= lamps.size()) lamps.resize(at+1);
         lamps[at] = std::move(l);
     }
-    static void change(Reader& r, Draw& d) {
-        const auto m = r.count(511);
+    void change(Reader& r, Draw& d) const {
+        const auto m = r.count(version > 1 ? 1023 : 511);
         if (m & 1) d.prim = r.word();
         if (m & 2) d.env = r.word();
         if (m & 4) d.mix = float(r.count(65536)/256.0);
@@ -483,6 +568,15 @@ private:
         if (m & 256) {
             d.count = uint8_t(r.count(Limits::matrices));
             for (int i = 0; i < d.count; ++i) d.nodes[i] = uint16_t(r.count(Limits::nodes-1));
+        }
+        if (m & 512) {
+            d.hide.assign(r.many(Limits::hides),{});
+            uint64_t at = 0;
+            for (auto& h : d.hide) {
+                at += r.count(Limits::drawn); h[0] = uint32_t(at);
+                h[1] = uint32_t(r.count(Limits::drawn)); at += h[1];
+                require(at <= Limits::drawn);
+            }
         }
     }
     void list(Reader& r) {
