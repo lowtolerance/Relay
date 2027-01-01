@@ -1,12 +1,12 @@
-# MESH1 and RGB15 build
+# MESH1, RGB15 and GEO1 build
 
-This draft advertises MESH1 and RGB15 alongside RBI1. Each extension is
+This draft advertises MESH1, RGB15 and GEO1 alongside RBI1. Each extension is
 opt-in. A board must receive the corresponding capability before enabling
 it in setup. Existing sessions without those settings use their original
 edit set. The board never supplies executable code.
 
 Use Node 24 and set RELAY_RBI_ROOT to lowtolerance/RBI at
-95286df9f5fdd9d281be50493437685817629c34. Run `node rbi/build.mjs`
+eadbf831d25b2992709d93017649ed67ef141252. Run `node rbi/build.mjs`
 in this checkout to regenerate the embedded client. The generated resource
 is checked in. A Windows build needs no external RBI checkout.
 
@@ -22,4 +22,13 @@ With the same RBI checkout and a C++20 compiler, run
 The Windows test used the pinned-key SSH harness in tests/RBI-INTERNET.md.
 
 Embedded resource SHA256
-7b80d322de676417c8d71eba686e09f4a5a308ad49b08be1d95205f77090a53e
+d3648233dba58531e0c851e979398deaaa4341d31be5bb60d1d921ac65d9b34e
+
+GEO1 retains indexed objects, textures and per-instance transforms in the
+embedded renderer. It uses the same persistent surfaces as ordinary paint
+and RGB15 edits. Require a complete GEO1 token and set `geo: 1` only on
+the negotiated session. The host handles source formats and selects
+materials. The client validates scene-local indices, transform deltas and
+raster work before drawing. Reinitialize on loss of packet history.
+See [GEO1](https://github.com/lowtolerance/RBI/blob/eadbf831d25b2992709d93017649ed67ef141252/GEO1.md)
+for the command layout, resource bounds and depth rules.
