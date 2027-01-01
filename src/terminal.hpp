@@ -1,5 +1,6 @@
 #pragma once
 #include "model.hpp"
+#include "rbi.hpp"
 
 namespace relay {
 // Terminal is owned by the reader thread. Snapshots contain independent
@@ -24,6 +25,9 @@ public:
     void resetRip();
     // Reader thread only. The UI copies the region and fills its input values.
     bool activateRip(const RipRegion& action);
+    // Reader thread, once per committed frame even when presentation is coalesced.
+    void setRbiState(std::function<void(const RbiFrame&)> callback);
+    void setRbi(std::unique_ptr<rbi::Decoder> decoder);
     void setBell(std::function<void()> callback);
 private:
     struct Impl;

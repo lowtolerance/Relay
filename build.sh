@@ -12,4 +12,4 @@ done
 for unit in network renderer main terminal;do
  "$tool-clang++" "${flags[@]}" -c "src/$unit.cpp" -o "build/$unit.o"
 done
-"$tool-clang++" "${flags[@]}" -municode -mwindows -s -Wl,--no-insert-timestamp -o build/TAF-Relay-Native.exe build/{main,network,terminal,renderer,relay}.o -L"$sdk/ucrt64/lib" -lxmp -lssh2 -lssl -lcrypto -lcrypt32 -lbcrypt -lz -lws2_32 -ld3d11 -ldxgi -ld3dcompiler -lgdi32 -luser32 -ldwmapi -lshell32 -lcomdlg32 -lole32 -luuid -lwinmm -lcomctl32 build/js-{quickjs,libregexp,libunicode,dtoa,cutils}.o -lwinpthread
+"$tool-clang++" "${flags[@]}" -municode -mwindows -s -Wl,--no-insert-timestamp -o build/TAF-Relay-Native.exe build/{main,network,terminal,renderer,relay}.o -L"$sdk/ucrt64/lib" -lxmp -lopus -lssh2 -lssl -lcrypto -lcrypt32 -lbcrypt -lz -lws2_32 -ld3d11 -ldxgi -ld3dcompiler -lgdi32 -luser32 -ldwmapi -lshell32 -lcomdlg32 -lole32 -luuid -lwinmm -lcomctl32 build/js-{quickjs,libregexp,libunicode,dtoa,cutils}.o -lwinpthread

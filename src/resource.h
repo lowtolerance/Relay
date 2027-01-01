@@ -55,3 +55,4 @@
 #define IN_USERNAME 958
 
 #define ID_WORKSPACE 990
+#define ID_RBI 991

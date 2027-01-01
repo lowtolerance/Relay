@@ -6,6 +6,19 @@ and run build\TAF-Relay-Native.exe. For a binary package, extract it
 into its own folder and run TAF-Relay-Native.exe.
 No installation or elevation is required. This build is unsigned.
 
+Experimental Render by Instruction
+----------------------------------
+This preview uses the same local settings as Relay 0.11.0. No Node
+installation is needed for the terminal. To run the optional demo server,
+open PowerShell in the extracted package and use Node 24 or newer.
+
+    node .\demo\example.mjs
+
+In Relay select Raw TCP, 127.0.0.1, the port printed by the demo and
+TAF Auto. Ctrl+Shift+I shows the sequence and application state size.
+The orbit runs for 300 frames and returns to text. Stop the server with
+Ctrl+C in PowerShell. See RBI.md for the protocol and test details.
+
 Upgrading from 0.8 or earlier
 -----------------------------
 Back up %LOCALAPPDATA%\TAF Relay Native before using the new protocols.

@@ -4,6 +4,7 @@
 #include "recording.hpp"
 #include "rip_icons.hpp"
 #include "indexed.hpp"
+#include "rbi_engine.hpp"
 #include "capture.hpp"
 #include "desktop.hpp"
 #include "playback.hpp"
@@ -1016,6 +1017,11 @@ struct App {
             ++audioCommands;
             audio.submit(payload);
         });
+        if (board.profile == 0)
+            terminal->setRbi(rbi::decoder(resource(ID_RBI), [this](const int16_t* p, size_t n, int rate, int channels) {
+                if (n) ++audioCommands;
+                audio.rbi(p,n,rate,channels);
+            }));
         terminal->setBell([this]() {
             auto now = GetTickCount();
             if (now - lastBell > 150) {
@@ -1284,7 +1290,9 @@ struct App {
         if (board.profile == 6)
             return L"RIP";
         for (auto &image : visible.images)
-            if (image->indexed)
+            if (image->rbi)
+                return L"TAF RBI1";
+            else if (image->indexed)
                 return L"TAF IDX1";
         return L"Bitmap";
     }
@@ -1302,6 +1310,12 @@ struct App {
         for (size_t i = 0; i < std::min<size_t>(3, visible.images.size()); ++i) {
             auto &image = *visible.images[i];
             out += L"\nImage    " + count(image.w) + L" × " + count(image.h);
+            if (image.rbi) {
+                out += L"    RBI1 sequence " + count(image.rbi->sequence);
+                if (!image.rbi->state.empty())
+                    out += std::wstring(image.rbi->snapshot ? L"    Snapshot " : L"    Delta ") +
+                           count(image.rbi->state.size()) + L" bytes";
+            }
             if (image.indexed)
                 out += L"    IDX1 sequence " + count(image.indexed->seq);
         }

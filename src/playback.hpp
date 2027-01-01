@@ -1,5 +1,6 @@
 #pragma once
 #include "sound.hpp"
+#include "rbi_pcm.hpp"
 #include <windows.h>
 #include <mmsystem.h>
 #include <atomic>
@@ -12,8 +13,9 @@ class AudioPlayer {
     std::mutex lock;
     std::condition_variable wake;
     std::deque<std::string> pending, ready;
+    RbiPcm pcm;
     size_t bytes = 0;
-    bool quit = false, reset = false;
+    bool quit = false, reset = false, clearPcm = false;
     std::thread worker;
     void reply(std::string s){
         if(s.empty())return;
@@ -30,29 +32,43 @@ class AudioPlayer {
         struct Block {
             int16_t samples[1024]{};
             WAVEHDR h{};
+            bool hasPcm = false;
         };
         std::array<Block, 4> blocks{};
+        // A scene stop leaves the CTerm cache, queues and synth alive.
+        // Reset the shared device only if it still owns a mixed RBI block.
+        auto flushPcm = [&] {
+            if (clearPcm && std::any_of(blocks.begin(), blocks.end(), [](const auto &b) {
+                    return b.hasPcm && (b.h.dwFlags & WHDR_INQUEUE);
+                }))
+                waveOutReset(device);
+            clearPcm = false;
+        };
         Synth synth;
         int index = 0;
         for (;;) {
             std::deque<std::string> incoming;
+            bool havePcm;
             {
                 std::unique_lock guard(lock);
                 if (!synth.active())
-                    wake.wait(guard, [&] { return quit || reset || !pending.empty(); });
+                    wake.wait(guard, [&] { return quit || reset || clearPcm || pcm.size() || !pending.empty(); });
                 if (quit)
                     break;
                 if (reset) {
                     waveOutReset(device);
                     synth = Synth{};
-                    reset = false;
+                    reset = clearPcm = false;
                 }
+                flushPcm();
+                havePcm = pcm.size() != 0;
                 incoming.swap(pending);
                 bytes = 0;
             }
             for (auto &s : incoming)
                 reply(synth.play(s, fm.load()));
-            if (!synth.active())
+            const bool synthesizing = synth.active();
+            if (!synthesizing && !havePcm)
                 continue;
             auto &b = blocks[index];
             if (b.h.dwFlags & WHDR_INQUEUE) {
@@ -67,11 +83,24 @@ class AudioPlayer {
                     break;
                 }
             }
-            synth.render(b.samples, 512);
-            int magnitude=0;
-            for(int16_t sample:b.samples)magnitude=std::max(magnitude,std::abs(int(sample)));
+            if (synthesizing)
+                synth.render(b.samples, 512);
+            else
+                std::fill_n(b.samples, 1024, int16_t{});
             std::unique_lock guard(lock);
             if(reset||quit||!enabled)continue;
+            flushPcm();
+            const size_t mixed = pcm.mix(b.samples, 512);
+            b.hasPcm = mixed != 0;
+            // RBI video frames rarely contain an exact multiple of 512 audio
+            // frames. Padding each packet with silence would slow playback.
+            const size_t frames = synthesizing ? 512 : mixed;
+            if (!frames)
+                continue;
+            b.h.dwBufferLength = DWORD(frames * fmt.nBlockAlign);
+            int magnitude = 0;
+            for (size_t i = 0; i < frames * 2; ++i)
+                magnitude = std::max(magnitude, std::abs(int(b.samples[i])));
             if (waveOutWrite(device, &b.h, sizeof b.h) != MMSYSERR_NOERROR) {
                 failed = true;
                 break;
@@ -128,10 +157,26 @@ class AudioPlayer {
         bytes += s.size();
         wake.notify_one();
     }
+    // Reader thread. The caller can reuse the sample buffer on return.
+    void rbi(const int16_t *samples, size_t count, int rate, int channels) {
+        std::lock_guard g(lock);
+        if (!samples && !count) {
+            pcm.clear();
+            clearPcm = true;
+            wake.notify_one();
+            return;
+        }
+        if (!enabled || failed || quit || !pcm.push(samples, count, rate, channels) || !pcm.size())
+            return;
+        if (!worker.joinable())
+            worker = std::thread([this] { run(); });
+        wake.notify_one();
+    }
     void silence() {
         std::lock_guard g(lock);
         pending.clear();
         ready.clear();
+        pcm.clear();
         bytes = 0;
         reset = true;
         wake.notify_one();

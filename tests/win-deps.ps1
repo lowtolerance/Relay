@@ -49,6 +49,7 @@ try {
         'zlib-1.4-4' = '4c26806eacae4ee27e93030f928bb941a98028a7d3c39d8cb7c898c654ddb4a5'
         'openssl-4.1.1-3' = '1359ca71bb15cabd8104a0421eaf88af72e3fbaec56c8789fcb28678908e9a12'
         'libssh2-1.11.1-4' = 'ee2cff90a12579e42cc3fd1362097f46b32b1f61b19a9137c70d4afe0251f3a9'
+        'opus-1.6.1-2' = 'bb114bcf26225f50f874497ebfd6b8224fff2a20bda3f8ee45cd07ce5f02657b'
         'libxmp-4.7.4-1' = '04bbcc9a048c69a86d70632d50d0cd1eb0491ff2fe7a9e1630e114610849a656'
     }
     $decode = "const fs=require('node:fs'), z=require('node:zlib'); fs.writeFileSync(process.argv[2],z.zstdDecompressSync(fs.readFileSync(process.argv[1]),{maxOutputLength:268435456}));"
@@ -62,7 +63,7 @@ try {
         & tar.exe -xf $tar -C $stage ucrt64
         if ($LASTEXITCODE) { throw "Extraction failed for $name" }
     }
-    foreach ($file in @('libssh2.a','libcrypto.a','libssl.a','libz.a','libxmp.a')) {
+    foreach ($file in @('libssh2.a','libcrypto.a','libssl.a','libz.a','libxmp.a','libopus.a')) {
         if (!(Test-Path -LiteralPath (Join-Path $stage "ucrt64\lib\$file"))) { throw "Missing $file" }
     }
     Move-Item -LiteralPath $llvm -Destination (Join-Path $root 'llvm')

@@ -3,6 +3,7 @@
 ID_RELAY ICON "assets/relay.ico"
 ID_COAST RCDATA "assets/coast.taf"
 ID_WORKSPACE RCDATA "ui/relay.js"
+ID_RBI RCDATA "rbi/engine.js"
 ID_GRID RCDATA "assets/grid.taf"
 ID_BITMAP RCDATA "assets/bitmap.taf"
 1 RT_MANIFEST "app.manifest"

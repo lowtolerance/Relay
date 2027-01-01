@@ -3,6 +3,8 @@ TAF Relay Native 0.11.0 | Third-party notices
 The executable includes components from the following distributions.
 
 TAF 1.7 experimental JSX and terminal modules, see TAF-LICENSE.txt
+TAF experimental scene renderer, see TAF-LICENSE.txt
+Opus 1.6.1, see OPUS-LICENSE.txt
 QuickJS 2025-09-13-2, see QUICKJS-LICENSE.txt
 MinGW-w64 winpthreads, see WINPTHREAD-LICENSE.txt
 

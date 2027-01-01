@@ -6,6 +6,10 @@ Relay is a native BBS terminal for Windows 10 and 11 on x64. Connect over SSH, T
 
 This repository contains the source, test fixtures and build scripts for the 0.11.0 preview. The Windows executable and SDK are separate from the source tree.
 
+## Experimental RBI client
+
+This branch adds [Render by Instruction](RBI.md) for graphics, audio and optional per-frame application state. Choose TAF Auto and try the [standalone loopback demo](https://github.com/lowtolerance/RBI). Existing boards keep their existing display modes. The draft requires a cooperating server.
+
 ## New in 0.11
 
 - **F8** opens [workspace settings](SETTINGS.md). Try six palettes, a custom accent, four transition durations and the compact board list. Settings can be previewed, saved or discarded.
@@ -80,7 +84,7 @@ The TAF path supports direct Kitty RGB and RGBA, zlib, chunking, placement, repl
 Use x64 Windows with PowerShell, Git, curl.exe, tar.exe and Node 24 or newer. Start in a writable folder with space for the checkout and a sibling `sdk` directory. Node unpacks Zstandard archives during setup. The terminal itself uses native Windows libraries plus statically linked dependencies.
 
 ```powershell
-git clone https://github.com/lowtolerance/Relay.git
+git clone --branch experimental/rbi https://github.com/lowtolerance/Relay.git
 Set-Location .\Relay
 .\tests\win-deps.ps1
 .\build.ps1
@@ -90,7 +94,7 @@ Copy-Item .\assets\*.ans, .\assets\Northstar.qwk, .\Relay-Example.relay, .\Relay
 
 The optional copy step puts the four ANSI works beside the executable for F5 and makes the example mail, script and directory easy to find. To rebuild, run `.\build.ps1` from the repository root.
 
-The setup script checks the pinned SHA-256 digests of LLVM-MinGW 20261215 and the MSYS2 UCRT64 packages for libssh2, OpenSSL, zlib and libxmp. It also checks QuickJS 2025-09-13-2. It creates a sibling sdk directory. Run it once in a fresh environment. Use a fresh SDK folder when upgrading from 0.9 or earlier. The normal build reads the included TAF reference streams and writes build\TAF-Relay-Native.exe. A TAF checkout is unnecessary for this step.
+The setup script checks the pinned SHA-256 digests of LLVM-MinGW 20261215 and the MSYS2 UCRT64 packages for libssh2, OpenSSL, zlib, libxmp and Opus. It also checks QuickJS 2025-09-13-2. It creates a sibling sdk directory. Run it once in a fresh environment. Use a fresh SDK folder if the existing one lacks Opus. The normal build reads the included TAF reference streams and writes build\TAF-Relay-Native.exe. A TAF checkout is unnecessary for this step.
 
 ## Quick checks
 
@@ -143,7 +147,7 @@ To regenerate the reference streams after intentionally changing TAF, use `node 
 
 ## Linux build and verification
 
-For cross-compilation, use the matching [LLVM-MinGW Linux toolchain](https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz), SHA-256 `7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be`. Extract it into ../sdk/llvm with the first path component stripped. Extract the ucrt64 trees from the four MSYS2 archives identified in tests/win-deps.ps1 into ../sdk, verifying the same hashes. Verify the QuickJS archive against tests/win-deps.ps1. Extract it to ../sdk/quickjs with the first path component stripped. Run `bash build.sh` from the repository root. The SDK variable can override ../sdk.
+For cross-compilation, use the matching [LLVM-MinGW Linux toolchain](https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz), SHA-256 `7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be`. Extract it into ../sdk/llvm with the first path component stripped. Extract the ucrt64 trees from the five MSYS2 archives identified in tests/win-deps.ps1 into ../sdk, verifying the same hashes. Verify the QuickJS archive against tests/win-deps.ps1. Extract it to ../sdk/quickjs with the first path component stripped. Run `bash build.sh` from the repository root. The SDK variable can override ../sdk.
 
 Portable checks require a C++20 compiler, libssh2, OpenSSL, libxmp and zlib development files. The network fixture also needs the same TAF checkout and ssh2 package as above.
 

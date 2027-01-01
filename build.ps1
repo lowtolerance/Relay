@@ -7,7 +7,7 @@ $Sdk = [IO.Path]::GetFullPath($Sdk)
 $tool = Join-Path $Sdk 'llvm\bin\x86_64-w64-mingw32'
 $cxx = "$tool-clang++.exe"
 $opts=@('-std=c++20','-O3','-DUNICODE','-D_UNICODE','-DNOMINMAX','-D_WIN32_WINNT=0x0A00','-Isrc','-idirafter',"$Sdk\quickjs","-I$Sdk\ucrt64\include",'-Wall','-Wextra','-Wno-missing-field-initializers')
-$libs=@('-static','-s','-Wl,--no-insert-timestamp',"-L$Sdk\ucrt64\lib",'-lxmp','-lssh2','-lssl','-lcrypto','-lcrypt32','-lbcrypt','-lz','-lws2_32','-ld3d11','-ldxgi','-ld3dcompiler','-lgdi32','-luser32','-ldwmapi','-lshell32','-lcomdlg32','-lole32','-luuid','-lwinmm','-lcomctl32')
+$libs=@('-static','-s','-Wl,--no-insert-timestamp',"-L$Sdk\ucrt64\lib",'-lxmp','-lopus','-lssh2','-lssl','-lcrypto','-lcrypt32','-lbcrypt','-lz','-lws2_32','-ld3d11','-ldxgi','-ld3dcompiler','-lgdi32','-luser32','-ldwmapi','-lshell32','-lcomdlg32','-lole32','-luuid','-lwinmm','-lcomctl32')
 New-Item -ItemType Directory -Force -Path build|Out-Null
 # QuickJS core only. No qjs launcher, std/os bindings or module loader.
 foreach($unit in @('quickjs','libregexp','libunicode','dtoa','cutils')){

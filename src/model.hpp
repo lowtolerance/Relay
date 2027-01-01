@@ -16,11 +16,17 @@ struct Cell {
     bool operator==(const Cell&) const = default;
 };
 struct Indexed;
+struct RbiFrame {
+    uint32_t session{}, sequence{};
+    bool snapshot{};
+    std::vector<uint8_t> state; // Viewer-safe opaque data, never executed or written to recordings.
+};
 struct Image {
     uint32_t id=0;
     int x=0,y=0,cols=0,rows=0,w=0,h=0;
     std::shared_ptr<const Indexed> indexed;
     std::vector<uint32_t> pixels; // top-down opaque BGRA 0xFFRRGGBB
+    std::shared_ptr<const RbiFrame> rbi;
 };
 class RipIcons;
 struct RipIcon;

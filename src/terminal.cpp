@@ -1,5 +1,6 @@
 #include "terminal.hpp"
 #include "indexed.hpp"
+#include "rbi_receiver.hpp"
 #include "inline_graphics.hpp"
 #include "ripscrip.hpp"
 
@@ -232,12 +233,12 @@ constexpr auto makeBase64() {
     return result;
 }
 constexpr auto base64=makeBase64();
-bool decode(std::string_view s,bool last,std::vector<uint8_t>& out) {
+bool decode(std::string_view s,bool last,std::vector<uint8_t>& out,size_t bound=786432) {
     if (s.empty() || s.size()>4096 || (s.size()&3)) return false;
     const size_t padding=(s.back()=='=')+(s[s.size()-2]=='=');
     if (padding && (!last || s.back()!='=')) return false;
     const size_t offset=out.size(),end=offset+(s.size()/4)*3;
-    if (end>786432) return false;
+    if (end>bound) return false;
     out.resize(end);
     auto dst=out.data()+offset;
     const auto src=reinterpret_cast<const uint8_t*>(s.data());
@@ -257,6 +258,7 @@ bool decode(std::string_view s,bool last,std::vector<uint8_t>& out) {
 struct Terminal::Impl {
     Options opts;
     Sender send,audio;
+    rbi::Receiver scene;
     std::shared_ptr<std::vector<std::string>> links;
     size_t linkBytes=0;
     uint16_t activeLink=0;
@@ -334,7 +336,11 @@ struct Terminal::Impl {
             row.revision=++serial;
         }
     }
-    void clearImages() {rip.reset();images.clear(); parts=0; body.clear();}
+    void retireScene() {
+        scene.reset();
+        std::erase_if(images, [](const auto& img) { return bool(img->rbi); });
+    }
+    void clearImages() {scene.reset();rip.reset();images.clear(); parts=0; body.clear();}
     void reset() {
         initGrid(grid); parked=Grid{}; alternate=false;ripDisabled=false;ripStart=true;
         cursor=true; modes={}; depth=0; syncUntil={};
@@ -465,7 +471,7 @@ struct Terminal::Impl {
             it->revision=++serial;
         }
         grid.pos.x=std::min(grid.pos.x,columns()-1);
-        if(!images.empty()) images.clear();
+        if(!images.empty()) {scene.reset(); images.clear();}
     }
     size_t historyCells=0;
     void lineFeed(bool reverse=false) {
@@ -721,6 +727,8 @@ struct Terminal::Impl {
             return;
         case '>':
             if(op=='c'&&!n&&level!=1)answer(level==2?"\033[>1;0;0c":"\033[>24;0;0c");
+            else if(op=='q' && opts.graphics && !classic && !level && scene.decoder)
+                answer("\x1bP>|TAF Relay Native IDX1 RBI1\x1b\\");
             else if(op=='q') answer(opts.graphics&&!classic?"\x1bP>|TAF Relay Native IDX1\x1b\\":"\x1bP>|TAF Relay Native\x1b\\");
             else if(op=='u'){
                 if(depth==int(flags.size())){
@@ -827,6 +835,13 @@ struct Terminal::Impl {
     }
 
     void apc(){
+        if(control.starts_with("RBI1;")) {
+            if(scene.decoder && opts.graphics && !classic && !level) {
+                parts=0; body.clear();
+                scene.receive(control,send,opts.cols,opts.rows,images,decode);
+            }
+            return;
+        }
         if(!level && (control.starts_with("SyncTERM:A;")||control.starts_with("SyncTERM:C;")||control.starts_with("SyncTERM:Q;"))){
             if(audio)audio(control);
             return;
@@ -837,6 +852,7 @@ struct Terminal::Impl {
         KittyHeader entry;
         if(!entry.parse(s.substr(0,semi))) {parts=0;return;}
         if (entry.action=='d') {
+            if(entry.deletion=='a'||entry.deletion=='A') scene.reset();
             parts=0;
             if(entry.deletion=='a'||entry.deletion=='A') images.clear();
             if(entry.deletion=='i'||entry.deletion=='I')
@@ -897,6 +913,10 @@ struct Terminal::Impl {
             dst=0xff000000u|(src[0]<<16)|(src[1]<<8)|src[2];
             src+=channels;
         }
+        if (!images.empty() && images.front()->rbi) {
+            retireScene();
+            target=images.end();
+        } else if(scene.active())scene.reset();
         if(target==images.end())images.push_back(std::move(img));
         else *target=std::move(img);
         response("OK");
@@ -995,6 +1015,10 @@ struct Terminal::Impl {
             else total+=(*it)->pixels.size();
         }
         if(total>1048576||(target==images.end()&&images.size()>=16))return;
+        if (!images.empty() && images.front()->rbi) {
+            retireScene();
+            target=images.end();
+        } else if(scene.active())scene.reset();
         if(advance)move(0,p.y+img->rows);
         if(target!=images.end())*target=std::move(img);
         else images.push_back(std::move(img));
@@ -1297,6 +1321,8 @@ struct Terminal::Impl {
                     bool possibleAudio=control.starts_with("SyncTERM:")||
                         ("SyncTERM:"sv.starts_with(control)&&(control.size()||b=='S'));
                     if(control.size()+n+1>(possibleAudio?2097152:4608)) {
+                        if(scene.active() && (control.starts_with("RBI1;") ||
+                           ("RBI1;"sv.starts_with(control) && (!control.empty() || b=='R')))) scene.fault(send);
                         state=State::ignore;osc=false;parts=0;
                     } else {
                         control.append(reinterpret_cast<const char*>(ptr-1),n+1);
@@ -1306,7 +1332,10 @@ struct Terminal::Impl {
                 break;
             case State::apcEsc:
                 if(b=='\\'){state=State::ground;apc();}
-                else {state=b==27?State::ignoreEsc:State::ignore;osc=false;parts=0;}
+                else {
+                    if(scene.active() && control.starts_with("RBI1;")) scene.fault(send);
+                    state=b==27?State::ignoreEsc:State::ignore;osc=false;parts=0;
+                }
                 break;
             case State::bang:
                 state=State::ripLine;control.clear();ripContinuation=false;break;
@@ -1369,7 +1398,10 @@ struct Terminal::Impl {
         f.regions.clear();
         if(off)f.images.clear();
         else if(rip){f.images={rip->render(f.cols,f.rows,cursor)};f.regions=rip->regions();f.ripPalette=rip->palette();f.cursor=false;}
-        else f.images=images;
+        else {
+            f.images=images;
+            if(!images.empty() && images.front()->rbi)f.cursor=false;
+        }
         for(int i=0;i<f.rows;i++){
             const auto& line=i<off ? history[history.size()-off+i] : grid.lines[i-off];
             if(line.revision==f.revisions[i])continue;
@@ -1406,6 +1438,13 @@ void Terminal::snapshot(Frame& f,int offset) const {state_->snapshot(f,offset);}
 int Terminal::historySize() const {return state_->alternate?0:int(state_->history.size());}
 Modes Terminal::modes() const {return state_->modes;}
 bool Terminal::synchronized() const {return state_->syncUntil!=Clock::time_point{} && Clock::now()<state_->syncUntil;}
+void Terminal::setRbiState(std::function<void(const RbiFrame&)> callback){
+    state_->scene.observe=std::move(callback);
+}
+void Terminal::setRbi(std::unique_ptr<rbi::Decoder> decoder){
+    state_->retireScene();
+    state_->scene.decoder=std::move(decoder);
+}
 void Terminal::setAudio(Sender callback){state_->audio=std::move(callback);}
 void Terminal::resetRip(){state_->rip.reset();}
 bool Terminal::activateRip(const RipRegion& action){
