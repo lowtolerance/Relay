@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
             text.erase(0,at); if (text.size() < 2) break;
             if (text[1] == '_') { const auto end = text.find("\033\\",2); if (end == text.npos) break; const auto packet = text.substr(2,end-2); in.receive(packet,[&](std::string_view r) { if (r.find(";N;") != r.npos) ++faults; send(r); },80,25,images,decode); text.erase(0,end+2); continue; }
             const auto end = text.find_first_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",2); if (end == text.npos) break;
-            const auto c = text.substr(0,end+1); text.erase(0,end+1); if (c == "\033[5n") send("\033[0n"); else if (c == "\033[>q") send("\033P>|TAF Relay Native RBI1 SCENE1 SCENE2 SCENE3 SWARM1 SORT1\033\\");
+            const auto c = text.substr(0,end+1); text.erase(0,end+1); if (c == "\033[5n") send("\033[0n"); else if (c == "\033[>q") send("\033P>|TAF Relay Native RBI1 SCENE1 SCENE2 SCENE3 SWARM1 SORT1 GAMMA1 FOG1 KEEP1\033\\");
         }
         const auto now = Clock::now();
         if (!first && now > begin+std::chrono::seconds(4)) { first = bytes; steady = now; gaps.clear(); }

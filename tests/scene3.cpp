@@ -97,7 +97,10 @@ int main() try {
     expect("picture",square({255,255,255,255},[](Style& y, Draw& d, auto&, Scene& s) {
         { mesh3d::Texture t; t.w = t.h = 2; t.px = {0xff0000ffu,0xff00ff00u,0xffff0000u,0xffffffffu}; s.textures.emplace(0u,t); }
         d.maps = 1; d.tex[0] = 0; y.art[0] = {true,mesh3d::Wrap::repeat,mesh3d::Wrap::repeat,false,false,0,0}; y.paths = {{0,false}}; d.paths = 1; mesh3::Cell c; c.n = 12; c.v = {0,0,0,1.5f,0,0,0,.5f,0,0,0,1}; s.cells = {c}; auto& t = y.steps[0]; t.map = 0; t.color[3] = Tex; }),{0,255,0});
-    std::cout << "PASS steps, comparing, blending, cutouts, depth, sides, lamps, fog and pictures\n";
+    expect("corner fog",square({200,100,50,255},[](Style& y, Draw&, auto&, auto&) { y.fog = {3,true,.5f,0,-.25f,{0,0,255}}; }),[] { const double z = 1-(1.01-.1)/10, e = .5*z+.25; return std::array<double,3>{200*(1-e),100*(1-e),50*(1-e)+255*e}; }());
+    { Scene s; mesh3::Raster r(0); Image im; s.back = 0xc86432ffu; s.gamma = 200; check(r.draw(s,soon(5000)),"time"); r.show(im); for (int c = 0; c < 3; ++c) check(std::abs(int(im.pixels[0]>>(16-c*8)&255)-std::lround(255*std::sqrt((s.back>>(24-c*8)&255)/255.))) < 1,"gamma"); }
+    { Scene s; mesh3::Raster r(0); Image im; s.back = 0x336699ffu; check(r.draw(s,soon(5000)),"time"); s.back = 0; s.keep = true; check(r.draw(s,soon(5000)),"time"); r.show(im); check((im.pixels[0]&0xffffff) == 0x336699,"keeping the last picture"); s.keep = false; check(r.draw(s,soon(5000)),"time"); r.show(im); check(!(im.pixels[0]&0xffffff),"starting over"); }
+    std::cout << "PASS steps, comparing, blending, cutouts, depth, sides, lamps, fog, gamma, keeping and pictures\n";
 
     for (const auto& [setup,good] : {std::pair<std::string,bool>{"{\"setup\":{\"scene\":3,\"size\":[640,480]},\"images\":[]}",true},{"{\"setup\":{\"scene\":3,\"size\":[320,240]},\"images\":[]}",false},{"{\"setup\":{\"scene\":4,\"size\":[640,480]},\"images\":[]}",false}}) {
         struct Other final : rbi::Decoder { void reset() noexcept override {} void start(rbi::Bytes) override {} void draw(rbi::Bytes, Image&) override {} };
