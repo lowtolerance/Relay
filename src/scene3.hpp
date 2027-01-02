@@ -90,6 +90,7 @@ struct Style {
     struct Fog { uint8_t kind{}; bool flat{}; float a{}, b{}, c{}; std::array<float,3> color{}; } fog;
     std::array<int,4> box{};
     uint32_t lamps{}; // how many lamps it may name
+    bool sort{}; // neighboring calls with this set are drawn face by face, farthest first
 };
 struct Eye { Matrix p{}; std::array<float,6> view{}; };
 struct Cell { uint8_t n{}; std::array<float,Limits::cell> v{}; };
@@ -437,6 +438,7 @@ private:
             const auto& q = items(f,8,8);
             o.fog = {uint8_t(whole(q[0],2,7)),whole(q[1],0,1) == 1,float(number(q[2],-1e30,1e30)),float(number(q[3],-1e30,1e30)),float(number(q[4],-1e30,1e30)),{float(whole(q[5],0,255)),float(whole(q[6],0,255)),float(whole(q[7],0,255))}};
         }
+        if (const auto* v = j.find("sort")) o.sort = whole(*v,0,1) == 1;
         const auto& box = items(part(j,"box"),4,4);
         for (int i = 0; i < 4; ++i) o.box[i] = whole(box[i],0,i & 1 ? 480 : 640);
         return o;

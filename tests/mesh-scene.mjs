@@ -19,7 +19,7 @@ const objs=Array.from({length:60},()=>{const s=pick(styles),fogz=rnd()<.3?[ri(-3
 for(let f=0;f<120;f++){const list=[{clear:'depth'},{s:{...styles[0],stages:[['zero','zero','zero','flat','zero','zero','zero','one']],fog:null,how:'solid',cut:null,test:false,write:false,flatz:null,zmode:0,cull:0,tex:[null,null],fogz:false},art:[null,null],prim:0x203050ff,env:0,primf:0,fog:0,blend:0,scissor:[0,0,320,240],place:[null,null],rect:[0,0,320,240],uv:null}];
  for(let i=0;i<400&&f%3===0;i+=4)list.push({...list[1],prim:c(),rect:[ri(0,318),ri(0,238),0,0].map((v,k,a)=>k<2?v:a[k-2]+1),uv:null});
  const start=(f>>3)*3%40;for(const o of objs.slice(start,start+20)){if(!o.mesh){list.push(o);continue;}const a=f*.05*(o.sp+.2),q=[Math.cos(a),0,Math.sin(a),0,0,1,0,0,-Math.sin(a),0,Math.cos(a),0,...o.at,1],g=q.slice();g[13]+=100;list.push({...o,mats:[q,g]});}
- const p=E.frame({draws:list,gamma:f%7===0}); packets.push(Buffer.from(p)); S.next(p,{texture(){},mesh(){}});
+ const scene={draws:list,gamma:f%7===0}; globalThis.onScene?.(scene); const p=E.frame(scene); packets.push(Buffer.from(p)); S.next(p,{texture(){},mesh(){}});
  const state=Buffer.concat(S.nodes.map(m=>m?Buffer.concat([Buffer.of(1),Buffer.from(Float32Array.from(m).buffer)]):Buffer.of(0)));
  const head=Buffer.alloc(12);head.writeUInt32LE(p.length);head.writeUInt32LE(S.nodes.length,4);head.writeUInt32LE(S.draws.length,8);out.push(head,p,state);
  if(f<4)wire.push(frame(p,7,f+1));}

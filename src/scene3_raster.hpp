@@ -49,11 +49,13 @@ class Raster {
         double z, zx, zy;
         Plane q;
         uint32_t first, job; // first: its planes in the pool
+        float away; // how far its farthest corner is, for faces that are sorted
     };
     struct Levels { std::vector<Texture> small; };
     std::vector<uint32_t> color;
     std::vector<float> depth;
     std::vector<Job> jobs;
+    std::vector<uint32_t> runs; // for each call, which run of sorted calls it is in, or 0
     struct Spot { float x, y; uint32_t out; }; // where a corner lands, and the sides it is beyond
     // Neighboring drawing calls, worked on by one thread. Strips then take the parts in order.
     struct Part {
@@ -369,6 +371,8 @@ class Raster {
             for (int i = 0; i < m; ++i) if (out[i] >= store[1-which][0] && out[i] < store[1-which][0]+12*most) { float* o = store[which][made++]; std::memcpy(o,out[i],size_t(job.stride)*4); out[i] = o; }
             n = m; std::copy(out,out+m,in); which = 1-which;
         }
+        // Rounded, so that faces of one surface count as equally far and keep their order.
+        const float away = job.style->sort ? std::round(std::log2(std::max({from[0][3],from[1][3],from[2][3],1e-9f}))*4096) : 0;
         struct Point { int64_t x, y; double z, q; } p[12];
         for (int i = 0; i < n; ++i) {
             const double q = 1/double(in[i][3]), x = in[i][0]*q*eye.view[0]+eye.view[2], y = in[i][1]*q*eye.view[1]+eye.view[3];
@@ -399,7 +403,7 @@ class Raster {
             auto plane = [&](double f0, double f1, double f2) { double x, y; fit(f0,f1,f2,x,y); return Plane{float(f0),float(x),float(y)}; };
             o.z = A->z; fit(A->z,B->z,C->z,o.zx,o.zy);
             o.q = plane(A->q,B->q,C->q);
-            o.first = uint32_t(planes.size()); o.job = id;
+            o.first = uint32_t(planes.size()); o.job = id; o.away = away;
             const float *fa = in[t[0]], *fb = in[t[1]], *fc = in[t[2]];
             auto carry = [&](int at, int count) { for (int c = at; c < at+count; ++c) planes.push_back(plane(fa[c]*A->q,fb[c]*B->q,fc[c]*C->q)); };
             for (int c = 0; c < 2; ++c) if (job.channel[c]) carry(4+c*4,4);
@@ -614,6 +618,8 @@ public:
         jobs.clear();
         jobs.reserve(scene.draws.size());
         for (const auto& d : scene.draws) jobs.push_back(prepare(scene,d));
+        runs.assign(jobs.size(),0);
+        for (size_t i = 0, n = 0; i < jobs.size(); ++i) if (jobs[i].style->sort) runs[i] = uint32_t(i && runs[i-1] ? n : ++n);
         // Parts with about as many corners each.
         size_t total = 0, sum = 0, n = 0;
         auto cost = [&](const Draw& d) { const auto& m = scene.meshes.at(d.mesh); return m.n*2+m.tris.size()/3+64; };
@@ -649,7 +655,24 @@ public:
                 std::fill(color.begin()+size_t(top)*W,color.begin()+size_t(end)*W,back);
                 std::fill(depth.begin()+size_t(top)*W,depth.begin()+size_t(end)*W,16777215.f);
                 size_t done = 0;
-                for (const auto& p : parts) for (const auto id : p.bins[size_t(b)]) { fill(p,p.shapes[id],top,end); if (!(++done & 63) && Clock::now() > deadline) { late = true; return; } }
+                auto paint = [&](const Part& p, const Shape& s) { fill(p,s,top,end); if (!(++done & 63) && Clock::now() > deadline) late = true; return !late; };
+                try {
+                    std::vector<std::pair<const Part*,const Shape*>> wait; // faces of one run, until all are known
+                    uint32_t run = 0;
+                    auto flush = [&] {
+                        std::stable_sort(wait.begin(),wait.end(),[](const auto& a, const auto& b) { return a.second->away > b.second->away; });
+                        for (const auto& [p,s] : wait) if (!paint(*p,*s)) return false;
+                        wait.clear();
+                        return true;
+                    };
+                    for (const auto& p : parts) for (const auto id : p.bins[size_t(b)]) {
+                        const auto& s = p.shapes[id]; const auto now = runs[s.job];
+                        if (now != run && !wait.empty() && !flush()) return;
+                        run = now;
+                        if (now) wait.push_back({&p,&s}); else if (!paint(p,s)) return;
+                    }
+                    if (!flush()) return;
+                } catch (const std::bad_alloc&) { late = true; }
             }
         });
         return !late;
