@@ -437,11 +437,16 @@ class Raster {
             float u0[8][3];
             for (int k = 0; k < job.paths; ++k) for (int c = 0; c < 3; ++c) u0[k][c] = start(P[k*3+c]);
             float lod[8];
+            int lodGroup = -1;
             auto* pixel = color.data()+size_t(row)*W+from;
             auto* deep = depth.data()+size_t(row)*W+from;
             for (int i = 0, n = int(to-from); i < n; ++i) {
                 const float f = float(i), at = float(int(std::clamp(z0+s.zx*i,0.0,1.0)*16777215.0));
                 if (!compare(y.cmp,at,deep[i])) continue;
+                // Depth rejection may hide the leading pixels of a span or
+                // the next group. Sample on its first visible pixel.
+                const bool refreshLod = i < 4 || (i >> 2) != lodGroup;
+                lodGroup = i >> 2;
                 const float q = q0+s.q.x*f, wide = 1/q;
                 for (int c = 0; c < 2; ++c) if (lit[c]) {
                     auto v = whole(_mm_min_ps(_mm_max_ps(_mm_mul_ps(_mm_add_ps(c0[c],_mm_mul_ps(cx[c],_mm_set1_ps(f))),_mm_set1_ps(wide)),zeros),full));
@@ -456,7 +461,7 @@ class Raster {
                     __m128 t;
                     if (r.levels == 1 && r.large == r.small) t = sample(*r.level[0],r,u,v,r.large);
                     else {
-                        if (!(i & 3) || i < 4) { // how many texels a pixel spans
+                        if (refreshLod) { // how many texels a pixel spans
                             const float Dx = r.three ? p[2].x : s.q.x, Dy = r.three ? p[2].y : s.q.y, ux = (p[0].x-u*Dx)*under, vx = (p[1].x-v*Dx)*under, uy = (p[0].y-u*Dy)*under, vy = (p[1].y-v*Dy)*under;
                             lod[k] = .5f*log2(std::max(ux*ux+vx*vx,uy*uy+vy*vy)+1e-20f)+r.bias;
                         }

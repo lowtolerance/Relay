@@ -17,3 +17,13 @@ for (const [i,name] of ['mesh-scene','mesh-scene2','scene3'].entries()) {
     ...packets.map((packet,n)=>frame(packet,version,n+1,{kind:'snapshot',bytes:Buffer.of(n+1)}))];
   writeFileSync('build/scene'+version+'.wire',lines.join('\n')+'\n');
 }
+
+// These draws have depth-rejected pixels before the first visible texture
+// sample, including groups that start partway across the scanline.
+const sample=await import('./scene3.mjs?occluded');
+const raw=sample.packets.flatMap(p=>{
+  const length=Buffer.alloc(4);
+  length.writeUInt32LE(p.length);
+  return [length,p];
+});
+writeFileSync('build/occluded.raw',Buffer.concat(raw));

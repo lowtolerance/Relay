@@ -34,3 +34,17 @@ The CSV separates decoding, drawing, and copying. Check all 360 CRCs
 against an unmodified build. The pacing test also checks ordered opaque
 state, burst presentation, a deadline, persistent color, recovery and end.
 Neither test measures monitor scanout.
+
+## Texture level regression
+
+A depth test can hide the first pixel that would initialize the texture
+level used by later pixels. The renderer now calculates the level at the
+first visible pixel of each four-pixel group and keeps the original
+per-pixel evaluation at the start of the scanline. The additional fixture
+from scene-profile.mjs uses seed 88. It checks 18 frames on one thread and
+a sparse set of seven presentations with three helpers.
+
+```sh
+c++ -std=c++20 -O2 -ffp-contract=off -Isrc tests/scene-lod.cpp -lz -o build/lod
+./build/lod
+```

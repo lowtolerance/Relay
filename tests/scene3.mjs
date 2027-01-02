@@ -3,7 +3,8 @@
 import { writeFileSync, mkdirSync } from 'node:fs'; import { resolve } from 'node:path'; import { pathToFileURL } from 'node:url';
 const from = pathToFileURL(resolve(process.env.RELAY_SCENE_ROOT || '../TAF-Retro', 'experiments/gamecube-scene') + '/').href, { Encoder } = await import(from + 'encoder.mjs'), { Scene } = await import(from + 'scene.mjs');
 export const packets = [];
-let seed = 7; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32, ri = (a, b) => a + Math.floor(rnd() * (b - a + 1)), pick = a => a[ri(0, a.length - 1)], many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+const occluded = new URL(import.meta.url).searchParams.has('occluded');
+let seed = occluded ? 88 : 7; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32, ri = (a, b) => a + Math.floor(rnd() * (b - a + 1)), pick = a => a[ri(0, a.length - 1)], many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
 const art = many(14, id => { const w = pick([4, 8, 16, 32, 12]), h = pick([4, 8, 16, 32]), px = new Uint8Array(w * h * 4), few = many(id % 3 ? 300 : 9, () => many(4, () => ri(0, 255))); for (let i = 0; i < w * h; i++) px.set(pick(few), i * 4); return { id, w, h, px }; });
 const bytes = (T, n, a, b) => T.from({ length: n }, () => ri(a, b));
 const mesh = many(12, id => { const n = ri(4, 24), has = ri(0, 4095) | (id % 3 ? 1 | 2 : 0); return { id, n, has, rev: 0, exp: ri(-9, -3), pos: bytes(Int32Array, n * 3, -900, 900), normal: has & 1 ? bytes(Int8Array, n * 3, -127, 127) : null, colors: [2, 4].map(b => (has & b ? bytes(Uint8Array, n * 4, 0, 255) : null)), node: has & 8 ? Uint8Array.from({ length: n }, (_, i) => i % 5) : null, uvexp: many(8, j => (has & (16 << j) ? ri(-10, 0) : 0)), coords: many(8, j => (has & (16 << j) ? bytes(Int32Array, n * 2, -3000, 3000) : undefined)), tris: Uint32Array.from({ length: ri(4, 16) * 3 }, () => ri(0, n - 1)) }; });
@@ -13,7 +14,7 @@ const eyes = [{ P: [1.3, 0, 0, 0, 0, 1.7, 0, 0, 0, 0, -0.005, -1, 0, 0, -0.5, 0]
 const lamp = () => [...many(4, () => ri(0, 255)), rnd(), rnd(), rnd(), rnd() + 0.1, rnd() / 9, rnd() / 99, ...many(3, () => ri(-20, 20)), ...many(3, () => rnd() * 2 - 1)], path = () => many(12, () => Math.fround(rnd() * 4 - 2));
 const E = new Encoder({ budget: { art: 8, meshes: 8, styles: 16, eyes: 1, texels: 3000, corners: 260 } }), S = new Scene(), out = []; let edits = 0;
 const objs = many(40, () => ({ s: pick(styles), m: pick(mesh), e: pick([0, 0, 0, 1]), at: many(5, () => [ri(-30, 30), ri(-20, 20), -ri(5, 90)]), spin: rnd() * 0.06, a: rnd() * 6, lamps: many(4, lamp), paths: many(8, path), art: many(8, () => pick([...art, null])), colors: many(48, i => (i < 16 ? ri(-1024, 1023) : ri(0, 255))) }));
-for (let f = 0; f < 120; f++) {
+for (let f = 0; f < (occluded ? 18 : 120); f++) {
   for (const m of mesh) if (rnd() < 0.3) { const what = ri(1, 15); if (what & 1) { m.pos = m.pos.map(v => v + ri(-40, 40)); m.bounds = null; } if (what & 2 && m.normal) m.normal = bytes(Int8Array, m.n * 3, -127, 127); if (what & 4) m.colors = m.colors.map(c => c && bytes(Uint8Array, m.n * 4, 0, 255)); if (what & 8) m.coords = m.coords.map(c => c && c.map(v => v + ri(-20, 20))); m.rev++; edits++; }
   const draws = []; for (const o of objs) { if (rnd() < 0.1) { o.m = pick(mesh); o.s = pick(styles); } if (rnd() < 0.1) { o.lamps = many(4, lamp); o.paths = many(8, path); } if (rnd() < 0.1) o.colors = many(ri(0, 48), i => (i < 16 ? ri(-1024, 1023) : ri(0, 255))); if (rnd() < 0.3) continue; o.a += o.spin; const c = Math.cos(o.a), n = Math.sin(o.a), eye = eyes[o.e]; draws.push({ mesh: o.m, style: o.s.text, art: o.art.slice(0, o.s.maps), colors: o.colors, eye, mats: o.at.slice(0, o.m.node ? 5 : 1).map(p => [c, 0, n, 0, 0, 1, 0, 0, -n, 0, c, 0, ...p, 1]), lamps: o.lamps, paths: o.paths.slice(0, o.s.paths) }); }
   const packet = E.frame({ back: f % 9 ? 0x203040ff : 0x80808010, draws }); packets.push(Buffer.from(packet)); S.next(packet); const num = v => { const b = Buffer.alloc(4); b.writeUInt32LE(v); return b; }, raw = a => Buffer.from(Buffer.from(a.buffer, a.byteOffset, a.byteLength)); // a copy, because later edits change these in place
@@ -21,4 +22,4 @@ for (let f = 0; f < 120; f++) {
   for (const [id, m] of S.meshes) { out.push(num(id), num(m.n), raw(m.pos)); if (m.normal) out.push(raw(m.normal)); for (const c of m.colors) if (c) out.push(raw(c)); for (const c of m.coords) if (c) out.push(raw(c)); }
   for (const d of S.draws) out.push(raw(Int32Array.from(many(48, i => d.colors[i] ?? 0))), ...d.lamps.map(i => raw(S.cells[i])), ...d.paths.map(i => raw(S.cells[i])));
 }
-if (!edits) throw Error('No edits'); mkdirSync('build', { recursive: true }); writeFileSync('build/scene3.bin', Buffer.concat(out));
+if (!edits) throw Error('No edits'); mkdirSync('build', { recursive: true }); if (!occluded) writeFileSync('build/scene3.bin', Buffer.concat(out));
