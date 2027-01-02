@@ -19,6 +19,11 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+// Windows headers make these two words vanish. They come back at the end, because those headers need them.
+#pragma push_macro("near")
+#pragma push_macro("far")
+#undef near
+#undef far
 
 namespace relay::mesh3d {
 using rbi::Bytes;
@@ -709,3 +714,5 @@ private:
     }
 };
 }
+#pragma pop_macro("far")
+#pragma pop_macro("near")

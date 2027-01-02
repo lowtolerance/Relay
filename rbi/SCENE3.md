@@ -25,4 +25,8 @@ With TAF-Retro beside Relay, or `RELAY_SCENE_ROOT` set, run `node tests/scene3.m
 
 `tools/scene3-compare.cpp` draws recorded packets beside an emulator's pictures. `tools/scene3-live.cpp` plays a live host with Relay's receiver and renderer, without a window. Both were built on Linux. Results are in TAF-Retro's `experiments/gamecube-scene/README.md`.
 
-**Not done:** a complete Relay build with this change, and a real Windows computer. The renderer does compile for Windows by itself. SCENE1's last check, for ordinary RBI packets, was not run here.
+The complete Relay now builds for Windows with `build.sh`. It did not before: Windows headers erase the words `near` and `far`, which the scene headers use as names. They are shielded inside those headers now. That build passed Relay's `--benchmark` and played TAF-Quake live, both under Wine. Its libraries came from their official GitHub tags at the pinned versions, not the pinned MSYS2 files.
+
+Surfaces that only copy a picture take a shorter way through the renderer, with the same pixels. A level of detail that was sometimes read before it was set is fixed. When drawing a picture takes over 200 ms, it gets two more tries before the session ends.
+
+**Not done:** a real Windows computer. SCENE1's last check, for ordinary RBI packets, was not run here.

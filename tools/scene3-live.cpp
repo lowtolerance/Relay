@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Plays a live scene host with Relay's own receiver and renderer, without a window: scene3-live port seconds [picture.ppm]
+// Plays a live scene host with Relay's own receiver and renderer, without a window: scene3-live port seconds [picture.ppm [inputs.txt]]
+// With inputs, one a line as milliseconds and then text where ^ stands for escape, it sends those instead of its own keys.
 // It holds a key for a while, then lets go, over and over, and times each press until the picture that shows it is finished.
 // The key list turns the stick and the C stick, and rises. The host stamps each picture with the buttons the game last saw.
 #include "../src/model.hpp"
@@ -44,6 +45,9 @@ int main(int argc, char** argv) {
         const auto now = Clock::now(); ++pictures; gaps.push_back(std::chrono::duration<double,std::milli>(now-shown).count()); shown = now;
         uint32_t bits; std::memcpy(&bits,f.state.data()+4,4); if (wait && bits & list[which].bit) { keys.push_back(std::chrono::duration<double,std::milli>(now-pressed).count()); wait = false; }
     };
+    std::vector<std::pair<int,std::string>> script;
+    if (argc > 4) { std::ifstream f(argv[4]); int ms; std::string t; while (f >> ms >> t) { std::replace(t.begin(),t.end(),'^','\033'); script.push_back({ms,t}); } }
+    size_t said = 0;
     std::string text; std::vector<char> b(1<<20);
     while (Clock::now()-begin < std::chrono::seconds(std::atoi(argv[2]))) {
         pollfd p{fd,POLLIN,0}; poll(&p,1,2);
@@ -52,11 +56,12 @@ int main(int argc, char** argv) {
             text.erase(0,at); if (text.size() < 2) break;
             if (text[1] == '_') { const auto end = text.find("\033\\",2); if (end == text.npos) break; const auto packet = text.substr(2,end-2); in.receive(packet,[&](std::string_view r) { if (r.find(";N;") != r.npos) ++faults; send(r); },80,25,images,decode); text.erase(0,end+2); continue; }
             const auto end = text.find_first_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",2); if (end == text.npos) break;
-            const auto c = text.substr(0,end+1); text.erase(0,end+1); if (c == "\033[5n") send("\033[0n"); else if (c == "\033[>q") send("\033P>|TAF Relay Native RBI1 SCENE1 SCENE2 SCENE3\033\\");
+            const auto c = text.substr(0,end+1); text.erase(0,end+1); if (c == "\033[5n") send("\033[0n"); else if (c == "\033[>q") send("\033P>|TAF Relay Native RBI1 SCENE1 SCENE2 SCENE3 SWARM1\033\\");
         }
         const auto now = Clock::now();
         if (!first && now > begin+std::chrono::seconds(4)) { first = bytes; steady = now; gaps.clear(); }
-        if (now > turn) { down = !down; if (down) which = (which+1)%4; send(down ? list[which].on : list[which].off); if (down) { pressed = now; wait = list[which].bit != 0; } turn = now+std::chrono::milliseconds(down ? 900 : 500+(pictures*37)%90); }
+        while (said < script.size() && now-begin > std::chrono::milliseconds(script[said].first)) send(script[said++].second);
+        if (script.empty() && now > turn) { down = !down; if (down) which = (which+1)%4; send(down ? list[which].on : list[which].off); if (down) { pressed = now; wait = list[which].bit != 0; } turn = now+std::chrono::milliseconds(down ? 900 : 500+(pictures*37)%90); }
     }
     auto at = [](std::vector<double> v, double k) { if (v.empty()) return 0.0; std::sort(v.begin(),v.end()); return v[size_t(k*double(v.size()-1))]; };
     const double s = std::chrono::duration<double>(Clock::now()-steady).count();

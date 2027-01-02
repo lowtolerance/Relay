@@ -11,6 +11,11 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+// Windows headers make these two words vanish. They come back at the end, because those headers need them.
+#pragma push_macro("near")
+#pragma push_macro("far")
+#undef near
+#undef far
 
 namespace relay::mesh3d {
 // A few threads that share one job. The caller works too.
@@ -675,3 +680,5 @@ public:
     }
 };
 }
+#pragma pop_macro("far")
+#pragma pop_macro("near")

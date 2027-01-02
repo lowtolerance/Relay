@@ -6,6 +6,11 @@
 #include "mesh_raster.hpp"
 #include "scene3_raster.hpp"
 #include <opus/opus.h>
+// Windows headers make these two words vanish. They come back at the end, because those headers need them.
+#pragma push_macro("near")
+#pragma push_macro("far")
+#undef near
+#undef far
 
 namespace relay::rbi {
 class SceneEngine final : public Decoder {
@@ -110,7 +115,10 @@ public:
         if (model3) {
             if (!packet.empty()) {
                 model3->next(packet);
-                if (!raster3->draw(*model3,deadline)) throw std::runtime_error("Scene took too long");
+                // The scene itself is fine when only drawing it was slow, as when the computer stalls, so that gets two more chances.
+                bool done = raster3->draw(*model3,deadline);
+                for (int i = 0; i < 2 && !done; ++i) done = raster3->draw(*model3,Clock::now()+patience);
+                if (!done) throw std::runtime_error("Scene took too long");
             }
             return raster3->show(image);
         }
@@ -123,3 +131,5 @@ inline std::unique_ptr<Decoder> withScenes(std::unique_ptr<Decoder> engine, Audi
     return engine ? std::make_unique<SceneEngine>(std::move(engine),std::move(sink)) : nullptr;
 }
 }
+#pragma pop_macro("far")
+#pragma pop_macro("near")

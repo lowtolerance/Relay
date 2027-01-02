@@ -5,6 +5,11 @@
 #pragma once
 #include "scene3.hpp"
 #include "mesh_raster.hpp"
+// Windows headers make these two words vanish. They come back at the end, because those headers need them.
+#pragma push_macro("near")
+#pragma push_macro("far")
+#undef near
+#undef far
 
 namespace relay::mesh3 {
 class Raster {
@@ -33,6 +38,8 @@ class Raster {
         __m128 regs[4];
         int stride{};
         bool opaque{}, early{};
+        enum : uint8_t { full, copies, hides } kind{}; // copies: the picture's color as it is. hides: only depth changes
+        bool ownAlpha{}; // copies, but with the fixed alpha
     };
     struct Shape {
         int16_t x0, y0, x1, y1;
@@ -163,6 +170,15 @@ class Raster {
         for (int c = 0; c < 2; ++c) for (const auto& p : s.paths) if (p.from == 2+c) j.channel[c] = true;
         j.opaque = s.src == 1 && !s.dst && !s.subtract && s.rgb && s.alpha && s.solid < 0;
         j.stride = 4+8+j.paths*3;
+        const bool simple = !s.cut && !s.fog.kind && s.rgb && s.alpha && s.solid < 0 && !s.subtract;
+        if (simple && !s.src && s.dst == 1) j.kind = Job::hides;
+        else if (simple && j.steps == 1 && j.reads == 1 && j.read[0].levels && !j.read[0].three && j.read[0].swap == 0xe4) {
+            const auto& w = j.work[0]; const auto& t = s.steps[0];
+            bool bare = w.rgb[3] == tex0 && (w.a[3] == tex0A || w.a[3] == fixed) && w.to == w.toA && !w.compare && !w.cmpA;
+            for (int o = 0; o < 3; ++o) bare = bare && w.rgb[o] == none && w.a[o] == none;
+            for (const auto* m : {&t.rgb,&t.a}) bare = bare && !m->bias && !m->op && m->clamp && !m->scale;
+            if (bare) { j.kind = Job::copies; j.ownAlpha = w.a[3] == fixed; }
+        }
         return j;
     }
 
@@ -389,8 +405,84 @@ class Raster {
         if (w.cmpA) { const bool yes = w.modeA < 3 ? says(w.equalA,joined(0,w.modeA),joined(1,w.modeA)) : says(w.equalA,q[0][3],q[1][3]); o[3] = q[3][3]+(yes ? q[2][3] : 0); }
         out = _mm_load_ps(o);
     }
+    // The part of one row a triangle covers.
+    static bool across(const Shape& s, int row, int64_t& from, int64_t& to) {
+        from = s.x0; to = s.x1;
+        for (int e = 0; e < 3; ++e) {
+            const int64_t at = s.a[e]*(int64_t(s.x0)*sub+sub/2)+s.b[e]*(int64_t(row)*sub+sub/2)+s.c[e], step = s.a[e]*sub;
+            if (!step) { if (at < 0) to = from; }
+            else if (step > 0) { if (at < 0) from = std::max(from,s.x0+(-at+step-1)/step); }
+            else if (at < 0) to = from;
+            else to = std::min(to,s.x0+at/-step+1);
+        }
+        return from < to;
+    }
+    static uint32_t packed(__m128 L) { const auto a = _mm_cvtps_epi32(_mm_shuffle_ps(L,L,_MM_SHUFFLE(3,0,1,2))), b = _mm_packs_epi32(a,a); return uint32_t(_mm_cvtsi128_si32(_mm_packus_epi16(b,b))); }
+    // Calls that copy a picture, or only hide what is behind them. Gives the same pixels as the long way in fill.
+    void plain(const Part& part, const Shape& s, int top, int bottom) {
+        const auto& job = jobs[s.job]; const auto& y = *job.style;
+        const bool copies = job.kind == Job::copies;
+        const auto& r = job.read[0];
+        const Plane* p = copies ? part.planes.data()+s.first+(job.channel[0]+job.channel[1])*4+r.path*3 : nullptr;
+        const auto fixedA = job.work[0].fixedColor, onlyA = _mm_castsi128_ps(_mm_set_epi32(-1,0,0,0));
+        for (int row = std::max<int>(top,s.y0), end = std::min<int>(bottom,s.y1); row < end; ++row) {
+            int64_t from, to;
+            if (!across(s,row,from,to)) continue;
+            const float dx = float(from)+.5f-s.ox, dy = float(row)+.5f-s.oy;
+            const double z0 = s.z+s.zx*dx+s.zy*dy;
+            auto start = [&](const Plane& v) { return v.v+v.x*dx+v.y*dy; };
+            const float q0 = start(s.q), u0 = copies ? start(p[0]) : 0, v0 = copies ? start(p[1]) : 0;
+            float l = 0; int group = -1;
+            auto* pixel = color.data()+size_t(row)*W+from;
+            auto* deep = depth.data()+size_t(row)*W+from;
+            for (int i = 0, n = int(to-from); i < n; ++i) {
+                const float f = float(i), at = float(int(std::clamp(z0+s.zx*i,0.0,1.0)*16777215.0));
+                if (!compare(y.cmp,at,deep[i])) continue;
+                if (y.write) deep[i] = at;
+                if (!copies) continue;
+                const float under = 1/(q0+s.q.x*f);
+                float u = (u0+p[0].x*f)*under, v = (v0+p[1].x*f)*under;
+                const Texture* t = r.level[0]; const Texture* next = nullptr;
+                bool smooth = r.large; float part2 = 0, un = 0, vn = 0;
+                if (r.levels > 1 || r.large != r.small) {
+                    if (const int g = i < 4 ? i : i|3; g != group) {
+                        group = g;
+                        const float ux = (p[0].x-u*s.q.x)*under, vx = (p[1].x-v*s.q.x)*under, uy = (p[0].y-u*s.q.y)*under, vy = (p[1].y-v*s.q.y)*under;
+                        l = .5f*log2(std::max(ux*ux+vx*vx,uy*uy+vy*vy)+1e-20f)+r.bias;
+                    }
+                    if (l > 0) {
+                        smooth = r.small;
+                        if (r.levels > 1) {
+                            const float a = std::min(l,float(r.levels-1)); const int near = r.mips == 2 ? int(a) : int(a+.5f); const float k0 = 1/float(1<<near);
+                            t = r.level[near];
+                            if (r.mips == 2 && near+1 < r.levels) { next = r.level[near+1]; part2 = a-float(near); un = u*k0*.5f; vn = v*k0*.5f; }
+                            u *= k0; v *= k0;
+                        }
+                    }
+                }
+                if (!smooth && !next && job.opaque && !job.ownAlpha) { // no arithmetic at all
+                    u = std::min(std::max(u,-1e8f),1e8f); v = std::min(std::max(v,-1e8f),1e8f);
+                    const uint32_t c = t->px[size_t(turn(down(v),t->h,r.y))*t->w+turn(down(u),t->w,r.x)];
+                    pixel[i] = (c & 0xff00ff00u) | (c & 255)<<16 | (c>>16 & 255);
+                    continue;
+                }
+                auto L = sample(*t,r,u,v,smooth);
+                if (next) L = mixed(L,sample(*next,r,un,vn,r.small),part2);
+                L = whole(L);
+                if (job.ownAlpha) L = pick(fixedA,L,onlyA);
+                if (!job.opaque) {
+                    const uint32_t old = pixel[i];
+                    const auto below = _mm_set_ps(float(old>>24),float(old&255),float(old>>8&255),float(old>>16&255));
+                    const float a = last(L), ua = float(old>>24);
+                    if (y.src != 1 || y.dst) L = _mm_add_ps(_mm_mul_ps(L,factor(y.src,below,a,ua)),_mm_mul_ps(below,factor(y.dst,L,a,ua)));
+                }
+                pixel[i] = packed(L);
+            }
+        }
+    }
     void fill(const Part& part, const Shape& s, int top, int bottom) {
         const auto& job = jobs[s.job]; const auto& y = *job.style;
+        if (job.kind != Job::full) return plain(part,s,top,bottom);
         __m128 R[sources];
         const auto zeros = _mm_setzero_ps(), full = _mm_set1_ps(255), onlyA = _mm_castsi128_ps(_mm_set_epi32(-1,0,0,0));
         for (auto& r : R) r = zeros;
@@ -399,15 +491,8 @@ class Raster {
         const Plane* lit[2] = {}; for (int c = 0; c < 2; ++c) if (job.channel[c]) { lit[c] = P; P += 4; }
         const auto& fog = y.fog;
         for (int row = std::max<int>(top,s.y0), end = std::min<int>(bottom,s.y1); row < end; ++row) {
-            int64_t from = s.x0, to = s.x1;
-            for (int e = 0; e < 3; ++e) {
-                const int64_t at = s.a[e]*(int64_t(s.x0)*sub+sub/2)+s.b[e]*(int64_t(row)*sub+sub/2)+s.c[e], step = s.a[e]*sub;
-                if (!step) { if (at < 0) to = from; }
-                else if (step > 0) { if (at < 0) from = std::max(from,s.x0+(-at+step-1)/step); }
-                else if (at < 0) to = from;
-                else to = std::min(to,s.x0+at/-step+1);
-            }
-            if (from >= to) continue;
+            int64_t from, to;
+            if (!across(s,row,from,to)) continue;
             const float dx = float(from)+.5f-s.ox, dy = float(row)+.5f-s.oy;
             const double z0 = s.z+s.zx*dx+s.zy*dy;
             auto start = [&](const Plane& p) { return p.v+p.x*dx+p.y*dy; };
@@ -416,7 +501,7 @@ class Raster {
             for (int c = 0; c < 2; ++c) if (lit[c]) { const auto* p = lit[c]; c0[c] = _mm_set_ps(start(p[3]),start(p[2]),start(p[1]),start(p[0])); cx[c] = _mm_set_ps(p[3].x,p[2].x,p[1].x,p[0].x); }
             float u0[8][3];
             for (int k = 0; k < job.paths; ++k) for (int c = 0; c < 3; ++c) u0[k][c] = start(P[k*3+c]);
-            float lod[8];
+            float lod[8]; int group[8]; std::fill_n(group,8,-1);
             auto* pixel = color.data()+size_t(row)*W+from;
             auto* deep = depth.data()+size_t(row)*W+from;
             for (int i = 0, n = int(to-from); i < n; ++i) {
@@ -435,7 +520,8 @@ class Raster {
                     __m128 t;
                     if (r.levels == 1 && r.large == r.small) t = sample(*r.level[0],r,u,v,r.large);
                     else {
-                        if (!(i & 3) || i < 4) { // how many texels a pixel spans
+                        if (const int g = i < 4 ? i : i|3; g != group[k]) { // how many texels a pixel spans, for four at a time
+                            group[k] = g;
                             const float Dx = r.three ? p[2].x : s.q.x, Dy = r.three ? p[2].y : s.q.y, ux = (p[0].x-u*Dx)*under, vx = (p[1].x-v*Dx)*under, uy = (p[0].y-u*Dy)*under, vy = (p[1].y-v*Dy)*under;
                             lod[k] = .5f*log2(std::max(ux*ux+vx*vx,uy*uy+vy*vy)+1e-20f)+r.bias;
                         }
@@ -483,8 +569,7 @@ class Raster {
                     if (!y.rgb) L = pick(L,under,onlyA);
                     if (!y.alpha) L = pick(under,L,onlyA);
                 }
-                const auto to32 = _mm_cvtps_epi32(_mm_shuffle_ps(L,L,_MM_SHUFFLE(3,0,1,2))), to16 = _mm_packs_epi32(to32,to32);
-                pixel[i] = uint32_t(_mm_cvtsi128_si32(_mm_packus_epi16(to16,to16)));
+                pixel[i] = packed(L);
             }
         }
     }
@@ -537,3 +622,5 @@ public:
     void show(Image& image) const { image.w = W; image.h = H; image.pixels = color; for (auto& c : image.pixels) c |= 0xff000000u; }
 };
 }
+#pragma pop_macro("far")
+#pragma pop_macro("near")

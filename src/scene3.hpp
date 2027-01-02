@@ -6,6 +6,11 @@
 #pragma once
 #include "mesh_scene.hpp"
 #include <memory>
+// Windows headers make these two words vanish. They come back at the end, because those headers need them.
+#pragma push_macro("near")
+#pragma push_macro("far")
+#undef near
+#undef far
 
 namespace relay::mesh3 {
 using mesh3d::Bytes; using mesh3d::Json; using mesh3d::Matrix; using mesh3d::Reader; using mesh3d::Texture; using mesh3d::Wrap; using mesh3d::require;
@@ -533,3 +538,5 @@ private:
     }
 };
 }
+#pragma pop_macro("far")
+#pragma pop_macro("near")
