@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const from = pathToFileURL(resolve(process.env.RELAY_SCENE_ROOT || '../TAF-Retro', 'experiments/n64-scene') + '/').href;
 const { Encoder } = await import(from + 'encoder.mjs'), { Scene } = await import(from + 'scene.js');
+export const packets = [];
 let seed = 11; const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32, ri = (a, b) => a + Math.floor(rnd() * (b - a + 1)), pick = a => a[ri(0, a.length - 1)], word = () => ((ri(0, 2 ** 24 - 1) << 8) | ri(0, 255)) >>> 0;
 const tex = Array.from({ length: 12 }, (_, id) => {
   const w = pick([8, 16, 32, 64]), h = pick([8, 16, 32, 64]), px = new Uint8Array(w * h * 4);
@@ -25,7 +26,7 @@ for (let f = 0; f < 120; f++) {
   // Corners wander, and colors change.
   for (const m of mesh) if (rnd() < 0.3) { m.v = m.v.slice(); const what = ri(1, 3); if (what & 1) for (let i = 0; i < m.v.length; i++) if (i % 7 < 3) m.v[i] += ri(-3000, 3000); if (what & 2) for (let i = 5; i < m.v.length; i += 7) m.v[i] = word(); if (m.spec && rnd() < 0.3) m.spec = Uint32Array.from(m.spec, word); m.bounds = null; m.rev++; edits++; }
   const draws = [back]; for (const o of objs) { if (rnd() < 0.15) { o.mesh = pick(mesh); o.art = [pick(tex)]; } if (rnd() < 0.3) continue; o.angle += o.spin; const q = 2 ** -16, c = Math.cos(o.angle) * q, n = Math.sin(o.angle) * q, hide = []; if (rnd() < 0.3) { const k = o.mesh.tris.length / 3, i = ri(0, k - 1); hide.push(i, ri(1, k - i)); hides++; } draws.push({ mesh: o.mesh, s: o.s, mats: [[c, 0, n, 0, 0, q, 0, 0, -n, 0, c, 0, ...o.at, 1]], P, view, place: [[1, 1, 0, 0]], art: o.art, scale: [1 / 32, 1 / 32], fogz: null, prim: 0xffffffff, env: 0xffffffff, primf: 0, fog: 0, blend: 0, scissor: [0, 0, 640, 480], hide }); }
-  const packet = E.frame({ gamma: 0, near: 1, draws, fog: pick(fogs) }); S.next(packet, { texture() {}, mesh() {} });
+  const packet = E.frame({ gamma: 0, near: 1, draws, fog: pick(fogs) }); packets.push(Buffer.from(packet)); S.next(packet, { texture() {}, mesh() {} });
   const head = Buffer.alloc(16); head.writeUInt32LE(packet.length); head.writeUInt32LE(S.nodes.length, 4); head.writeUInt32LE(S.draws.length, 8); head.writeUInt32LE(S.held.size, 12); out.push(head, packet);
   for (const m of S.nodes) out.push(Buffer.from([m ? 1 : 0]), ...(m ? [Buffer.from(m.buffer, m.byteOffset, 64)] : []));
   // What the client should hold for every mesh: places, then both colors.

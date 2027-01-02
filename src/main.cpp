@@ -1068,6 +1068,14 @@ struct App {
                 loginFlow.begin(login::load(board), board.ssh && !verifiedPin.empty());
             PostMessageW(hwnd, Online, 0, 0);
         };
+        if (board.profile == 0 && board.extra != Board::Serial) {
+            terminal->deferScenes();
+            cb.present = [this, terminal](bool busy) {
+                if (!terminal->presentScene(busy)) return false;
+                dirty = true;
+                return true;
+            };
+        }
         cb.data = [this, terminal](std::string_view b) {
             processRip(*terminal);
             received += b.size();
@@ -1146,6 +1154,7 @@ struct App {
         reader = std::thread([this, terminal] {
             reason = link->run();
             flushText(*terminal, true);
+            terminal->presentScene(false);
             // Capture the pre-teardown state. finish() clears the transfer flag.
             auto state = loginFlow.state();
             if (files.active() || (state != login::State::Off && state != login::State::Done))

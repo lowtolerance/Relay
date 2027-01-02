@@ -41,6 +41,8 @@ struct Callbacks {
     std::function<void()> idle;
     // A local decryption request, never a server challenge or saved password.
     std::function<std::string()> keyPassphrase{};
+    // True on work so the network is polled again immediately after drawing.
+    std::function<bool(bool)> present{};
 };
 
 class Network {

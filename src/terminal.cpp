@@ -1,4 +1,5 @@
 #include "terminal.hpp"
+#include "store.hpp"
 #include "indexed.hpp"
 #include "rbi_receiver.hpp"
 #include "inline_graphics.hpp"
@@ -259,6 +260,7 @@ struct Terminal::Impl {
     Options opts;
     Sender send,audio;
     rbi::Receiver scene;
+    store::Receiver replica;
     std::shared_ptr<std::vector<std::string>> links;
     size_t linkBytes=0;
     uint16_t activeLink=0;
@@ -342,6 +344,7 @@ struct Terminal::Impl {
     }
     void clearImages() {scene.reset();rip.reset();images.clear(); parts=0; body.clear();}
     void reset() {
+        replica.reset();
         initGrid(grid); parked=Grid{}; alternate=false;ripDisabled=false;ripStart=true;
         cursor=true; modes={}; depth=0; syncUntil={};
         activeLink=0;links.reset();linkBytes=0;musicMode=1;sixelFixed=false;singleShift=-1;level=opts.dec;reverseScreen=national=c1Replies=false;
@@ -728,7 +731,7 @@ struct Terminal::Impl {
         case '>':
             if(op=='c'&&!n&&level!=1)answer(level==2?"\033[>1;0;0c":"\033[>24;0;0c");
             else if(op=='q' && opts.graphics && !classic && !level && scene.decoder)
-                answer("\x1bP>|TAF Relay Native IDX1 RBI1 MESH1 RGB15 GEO1 SCENE1 SCENE2 SCENE3\x1b\\");
+                answer("\x1bP>|TAF Relay Native IDX1 RBI1 MESH1 RGB15 GEO1 SCENE1 SCENE2 SCENE3 TAFS1\x1b\\");
             else if(op=='q') answer(opts.graphics&&!classic?"\x1bP>|TAF Relay Native IDX1\x1b\\":"\x1bP>|TAF Relay Native\x1b\\");
             else if(op=='u'){
                 if(depth==int(flags.size())){
@@ -835,6 +838,12 @@ struct Terminal::Impl {
     }
 
     void apc(){
+        if(control.starts_with("TAFS1;")){
+            if(scene.decoder && opts.graphics && !classic && !level)
+                replica.receive(control,send,serial);
+            return;
+        }
+        replica.cancel();
         if(control.starts_with("RBI1;")) {
             if(scene.decoder && opts.graphics && !classic && !level) {
                 parts=0; body.clear();
@@ -1323,6 +1332,7 @@ struct Terminal::Impl {
                     if(control.size()+n+1>(possibleAudio?2097152:4608)) {
                         if(scene.active() && (control.starts_with("RBI1;") ||
                            ("RBI1;"sv.starts_with(control) && (!control.empty() || b=='R')))) scene.fault(send);
+                        replica.cancel();
                         state=State::ignore;osc=false;parts=0;
                     } else {
                         control.append(reinterpret_cast<const char*>(ptr-1),n+1);
@@ -1333,6 +1343,7 @@ struct Terminal::Impl {
             case State::apcEsc:
                 if(b=='\\'){state=State::ground;apc();}
                 else {
+                    replica.cancel();
                     if(scene.active() && control.starts_with("RBI1;")) scene.fault(send);
                     state=b==27?State::ignoreEsc:State::ignore;osc=false;parts=0;
                 }
@@ -1393,6 +1404,7 @@ struct Terminal::Impl {
             f.cells.resize(size_t(f.cols)*f.rows);
             f.revisions.assign(f.rows,0);
         }
+        if(!off && replica.render(f,charWidth))return;
         f.cx=physicalX(); f.cy=grid.pos.y; f.cursor=cursor && !off;
         f.links=links;
         f.regions.clear();
@@ -1454,6 +1466,10 @@ bool Terminal::activateRip(const RipRegion& action){
     if(action.reset)resetRip();
     if(!data.empty()&&state_->send)state_->send(data);
     return true;
+}
+void Terminal::deferScenes(){state_->scene.defer=true;}
+bool Terminal::presentScene(bool busy){
+    return state_->scene.present(state_->send,state_->images,busy);
 }
 void Terminal::setBell(std::function<void()> callback){state_->bell=std::move(callback);}
 } // namespace relay

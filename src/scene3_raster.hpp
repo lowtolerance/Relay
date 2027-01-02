@@ -28,6 +28,7 @@ class Raster {
         int steps{};
         std::array<Read,8> read;
         int reads{}, paths{};
+        unsigned sampled{};
         uint8_t swapLit[2]{0xe4,0xe4};
         bool channel[2]{}; // colors to carry across
         __m128 regs[4];
@@ -160,6 +161,32 @@ class Raster {
             if (t.rgb.clamp && t.a.clamp && w.to == w.toA) wild &= ~(1u<<w.to);
             mark(w.to,t.rgb.clamp); mark(w.toA,t.a.clamp);
         }
+        // Work backwards from the final outputs. Keep the full four-channel
+        // math of each live step, including RGB comparisons used for alpha.
+        // Discard only steps whose two destinations are both dead.
+        unsigned rgb = 0, alpha = 0, keep = 0;
+        for (int k = j.steps-1; k >= 0; --k) {
+            const auto& w = j.work[k];
+            const unsigned colorBit = 1u<<w.to, alphaBit = 1u<<w.toA;
+            if (k != j.steps-1 && !(rgb & colorBit) && !(alpha & alphaBit)) continue;
+            keep |= 1u<<k;
+            rgb &= ~colorBit;
+            alpha &= ~alphaBit;
+            for (int o = 0; o < 4; ++o) {
+                const auto c = w.rgb[o], a = w.a[o];
+                if (c < regA) rgb |= 1u<<c;
+                else if (c < one) alpha |= 1u<<(c-regA);
+                if (a < regA) alpha |= 1u<<a;
+                if (c >= tex0 && c < fixed) j.sampled |= 1u<<((c-tex0)%8);
+                if (a >= tex0 && a < fixed) j.sampled |= 1u<<((a-tex0)%8);
+            }
+        }
+        int at = 0;
+        for (int k = 0; k < j.steps; ++k) if (keep & (1u<<k)) {
+            if (at != k) j.work[at] = j.work[k];
+            ++at;
+        }
+        j.steps = at;
         for (int c = 0; c < 2; ++c) for (const auto& p : s.paths) if (p.from == 2+c) j.channel[c] = true;
         j.opaque = s.src == 1 && !s.dst && !s.subtract && s.rgb && s.alpha && s.solid < 0;
         j.stride = 4+8+j.paths*3;
@@ -421,6 +448,7 @@ class Raster {
                     v = swapped(v,job.swapLit[c]); R[lit0+c] = v; R[lit0A+c] = splat(v);
                 }
                 for (int k = 0; k < job.reads; ++k) {
+                    if (!(job.sampled & (1u<<k))) continue;
                     const auto& r = job.read[k];
                     if (!r.levels) { R[tex0+k] = R[tex0A+k] = full; continue; }
                     const Plane* p = P+r.path*3; const float* b = u0[r.path];
@@ -507,7 +535,10 @@ public:
                 for (int k; !late && (k = next.fetch_add(1)) < int(parts.size());) {
                     auto& p = parts[size_t(k)];
                     for (size_t i = p.from; i < p.to; ++i) {
-                        const auto& d = scene.draws[i]; const auto& box = jobs[i].style->box;
+                        const auto& d = scene.draws[i];
+                        const auto& style = *jobs[i].style;
+                        if (!style.cmp || (!style.rgb && !style.alpha && !style.write)) continue;
+                        const auto& box = style.box;
                         if (box[0] < box[2] && box[1] < box[3] && !mesh(p,uint32_t(i),scene,d,scene.meshes.at(d.mesh),deadline)) { late = true; return; }
                     }
                 }
