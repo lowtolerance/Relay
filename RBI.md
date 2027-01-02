@@ -12,6 +12,10 @@ With Node 24 or newer, run `node demo/example.mjs` from the extracted Windows pa
 
 Relay also advertises SCENE1, which draws textured 3D models that it keeps between frames. See [limits and results](rbi/SCENE1.md).
 
+## Pictures
+
+Relay advertises VECTOR1, which draws shapes, paints and words, such as a web page's canvas. See [limits and results](rbi/VECTOR1.md).
+
 ## State and recovery
 
 Each frame can carry up to 64 KiB of opaque application data marked as a snapshot or a delta. The application defines the meaning. Relay's `Terminal::setRbiState` observer receives accepted frames in sequence, even when the display combines updates. Copy any bytes you need before the callback returns. Session recordings omit this field. Only transmit information the viewer is allowed to receive.

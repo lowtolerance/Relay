@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 lowtolerance
-// Puts SCENE1, SCENE2 and SCENE3 behind the ordinary RBI1 framing. A setup that asks for a
+// Puts SCENE1, SCENE2, SCENE3 and VECTOR1 behind the ordinary RBI1 framing. A setup that asks for a
 // scene gets the native decoder here. Any other goes to the RBI engine.
 #pragma once
 #include "mesh_raster.hpp"
 #include "scene3_raster.hpp"
+#include "vector_raster.hpp"
 #include <opus/opus.h>
 // Windows headers make these two words vanish. They come back at the end, because those headers need them.
 #pragma push_macro("near")
@@ -20,6 +21,11 @@ class SceneEngine final : public Decoder {
     std::unique_ptr<mesh3d::Raster> raster;
     std::unique_ptr<mesh3::Scene> model3;
     std::unique_ptr<mesh3::Raster> raster3;
+    // VECTOR1. place: x, y, columns and rows on the grid, or all of it.
+    std::unique_ptr<vector1::Scene> sheet;
+    std::unique_ptr<vector1::Raster> pen;
+    std::array<int,4> place{};
+    uint32_t ground{};
     // Opus pieces of 20 ms, always 48 kHz stereo.
     static constexpr int rate = 48000, piece = 960;
     struct Free { void operator()(OpusDecoder* d) const { opus_decoder_destroy(d); } };
@@ -32,7 +38,7 @@ class SceneEngine final : public Decoder {
     int64_t cushion = rate*60/1000;
 
     void clear() {
-        raster.reset(); model.reset(); raster3.reset(); model3.reset(); opus.reset();
+        raster.reset(); model.reset(); raster3.reset(); model3.reset(); pen.reset(); sheet.reset(); opus.reset();
         changed = false; played = 0; cushion = rate*60/1000;
     }
     // Reads the pieces at the front of a packet and returns what follows.
@@ -66,6 +72,26 @@ class SceneEngine final : public Decoder {
         const auto* setup = j.find("setup");
         return setup && setup->find("scene") ? setup : nullptr;
     }
+    // {"setup":{"vector":1,"at":[x,y,columns,rows],"back":0xrrggbb}}, the last two optional.
+    void sketch(std::string_view text) {
+        using mesh3d::Json; using mesh3d::require;
+        engine->reset();
+        const auto j = Json::parse(text);
+        const auto* setup = j.find("setup");
+        const auto* version = setup ? setup->find("vector") : nullptr;
+        require(version && version->kind == Json::number && version->n == 1);
+        place = {}; ground = 0;
+        auto whole = [](const Json& v, double most) { require(v.kind == Json::number && v.n >= 0 && v.n <= most && v.n == std::floor(v.n)); return v.n; };
+        if (const auto* at = setup->find("at")) {
+            require(at->kind == Json::list && at->items.size() == 4);
+            for (size_t i = 0; i < 4; ++i) place[i] = int(whole(at->items[i],10000));
+            require(place[2] && place[3]);
+        }
+        if (const auto* back = setup->find("back")) ground = uint32_t(whole(*back,0xffffff));
+        const unsigned cores = std::thread::hardware_concurrency();
+        pen = std::make_unique<vector1::Raster>(std::min(3u,cores > 1 ? cores-1 : 0u));
+        sheet = std::make_unique<vector1::Scene>();
+    }
 public:
     // Pictures come out at this size, under RBI's limit of 524,288 pixels.
     // A scene counts in its own units: 320 by 240, or 640 by 480.
@@ -78,6 +104,7 @@ public:
     void start(Bytes json) override {
         clear();
         const std::string_view text(reinterpret_cast<const char*>(json.data()),json.size());
+        if (json.size() <= 512 && text.find("\"vector\"") != text.npos) return sketch(text);
         // Scene setups are tiny. Engine setups hold palettes and artwork.
         if (json.size() > 512 || text.find("\"scene\"") == text.npos) return engine->start(json);
         engine->reset();
@@ -110,6 +137,12 @@ public:
         raster = std::move(canvas);
     }
     bool advance(Bytes packet) override {
+        if (sheet) {
+            sheet->next(packet);
+            // Pictures may be skipped. What they drew may not, unless something covers it.
+            if ((sheet->waiting.size() > vector1::Limits::calls || sheet->heavy > vector1::Limits::pixels*2) && !pen->draw(*sheet,Clock::now()+patience*3)) throw std::runtime_error("Picture took too long");
+            return true;
+        }
         // Versions 1 and 2 can depend on the previous color buffer.
         if (!model3) return false;
         if (opus) packet = listen(packet);
@@ -120,6 +153,15 @@ public:
         return true;
     }
     void present(Image& image) override {
+        if (sheet) {
+            if (!pen->draw(*sheet,Clock::now()+patience*3)) throw std::runtime_error("Picture took too long");
+            vector1::Raster::show(*sheet,ground,image);
+            if (place[2]) {
+                image.x = std::min(place[0],std::max(0,image.cols-1)); image.y = std::min(place[1],std::max(0,image.rows-1));
+                image.cols = std::min(place[2],image.cols-image.x); image.rows = std::min(place[3],image.rows-image.y);
+            }
+            return;
+        }
         // The scene itself is fine when only drawing it was slow, as when the computer stalls, so that gets two more chances.
         for (int i = 0; changed; ++i) {
             if (raster3->draw(*model3,Clock::now()+patience)) break;
