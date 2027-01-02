@@ -114,13 +114,15 @@ public:
     std::vector<std::optional<Matrix>> nodes;
     std::vector<Draw> draws;
     uint32_t back = 255;
+    bool keep{}; // draw over the last picture instead of the background
+    uint32_t gamma = 100; // the finished picture is brightened to the power of 100/gamma
     uint64_t changes{}; // goes up when artwork comes or goes
 
     void next(Bytes packet) { apply(inflatePacket(packet)); }
     // One unpacked packet. A throw leaves a scene that must be thrown away.
     void apply(Bytes raw) {
         Reader r(raw);
-        const auto flags = r.count(7);
+        const auto flags = r.count(31);
         for (auto& [id,m] : meshes) if (m.swarm) { if (m.swarm.use_count() > 1) m.swarm = std::make_shared<Swarm>(*m.swarm); m.swarm->step(); }
         if (flags & 1) {
             forget(r,textures,[&](const Texture& t) { texels -= t.px.size(); ++changes; });
@@ -129,6 +131,8 @@ public:
             forget(r,eyes,[](const Eye&) {});
         }
         if (flags & 2) back = r.word();
+        keep = flags & 16;
+        if (flags & 8) { gamma = uint32_t(r.count(400)); require(gamma >= 25); }
         for (auto n = r.many(Limits::textures); n--;) {
             auto t = mesh3d::Scene::picture(r,2);
             require(textures.size() < Limits::textures && (texels += t.px.size()) <= Limits::texels);

@@ -57,6 +57,7 @@ class Raster {
     std::vector<uint32_t> color;
     std::vector<float> depth;
     std::vector<Job> jobs;
+    uint32_t gamma = 100;
     std::vector<uint32_t> runs; // for each call, which run of sorted calls it is in, or 0
     struct Spot { float x, y; uint32_t out; }; // where a corner lands, and the sides it is beyond
     // Neighboring drawing calls, worked on by one thread. Strips then take the parts in order.
@@ -204,6 +205,7 @@ class Raster {
         }
         j.steps = at;
         for (int c = 0; c < 2; ++c) for (const auto& p : s.paths) if (p.from == 2+c) j.channel[c] = true;
+        if (s.fog.kind == 3) j.channel[1] = true; // carried in its alpha
         j.opaque = s.src == 1 && !s.dst && !s.subtract && s.rgb && s.alpha && s.solid < 0;
         j.stride = 4+8+j.paths*3;
         const bool simple = !s.cut && !s.fog.kind && s.rgb && s.alpha && s.solid < 0 && !s.subtract;
@@ -317,6 +319,10 @@ class Raster {
                 const std::array<uint8_t,4> own[2] = {m.color[0].empty() ? white : m.color[0][i],m.color[1].empty() ? white : m.color[1][i]};
                 light(job,scene,d,own,e,dir,o+4);
             } else std::fill_n(o+4,8,0.f);
+            if (s.fog.kind == 3) {
+                const double at = o[3] > 0 ? std::clamp(o[2]/double(o[3])*eye.view[4]+eye.view[5],0.0,1.0) : 0, f = (s.fog.flat ? s.fog.a*at : s.fog.a/(s.fog.b-at))-s.fog.c;
+                o[11] = f > 0 ? float(std::min(f,1.0)*255) : 0;
+            }
             for (int p = 0; p < job.paths; ++p) {
                 const auto& how = s.paths[p]; const float* q = matrix[p];
                 double v[3] = {x,y,z};
@@ -552,8 +558,10 @@ class Raster {
                 lodGroup = i >> 2;
                 const float q = q0+s.q.x*f, wide = 1/q;
                 __m128 own[2];
+                float haze = 0;
                 for (int c = 0; c < 2; ++c) if (lit[c]) {
                     auto v = whole(_mm_min_ps(_mm_max_ps(_mm_mul_ps(_mm_add_ps(c0[c],_mm_mul_ps(cx[c],_mm_set1_ps(f))),_mm_set1_ps(wide)),zeros),full));
+                    if (c) haze = last(v)/255;
                     own[c] = v; v = swapped(v,job.swapLit[c]); R[lit0+c] = v; R[lit0A+c] = splat(v);
                 }
                 for (int k = 0; k < job.reads; ++k) {
@@ -600,7 +608,8 @@ class Raster {
                 const float a = last(L);
                 if (y.cut) { const bool p = compare(y.cut0,a,y.ref0), r = compare(y.cut1,a,y.ref1); if (!(y.join == 0 ? p && r : y.join == 1 ? p || r : y.join == 2 ? p != r : p == r)) continue; }
                 if (fog.kind) {
-                    const float d = at/16777216.f; float e = fog.flat ? fog.a*d : fog.a/(fog.b-d); e -= fog.c; e = e >= 0 ? std::min(e,1.f) : 0;
+                    float e = haze;
+                    if (fog.kind != 3) { const float d = at/16777216.f; e = fog.flat ? fog.a*d : fog.a/(fog.b-d); e -= fog.c; e = e >= 0 ? std::min(e,1.f) : 0; }
                     if (fog.kind == 4) e = 1-std::exp2(-8*e); else if (fog.kind == 5) e = 1-std::exp2(-8*e*e); else if (fog.kind == 6) e = std::exp2(-8*(1-e)); else if (fog.kind == 7) { e = 1-e; e = std::exp2(-8*e*e); }
                     L = pick(L,mixed(L,_mm_set_ps(0,fog.color[2],fog.color[1],fog.color[0]),e),onlyA);
                 }
@@ -627,6 +636,7 @@ public:
         jobs.clear();
         jobs.reserve(scene.draws.size());
         for (const auto& d : scene.draws) jobs.push_back(prepare(scene,d));
+        gamma = scene.gamma;
         runs.assign(jobs.size(),0);
         for (size_t i = 0, n = 0; i < jobs.size(); ++i) if (jobs[i].style->sort) runs[i] = uint32_t(i && runs[i-1] ? n : ++n);
         // Parts with about as many corners each.
@@ -661,7 +671,7 @@ public:
         pool.run([&] {
             for (int b; (b = next.fetch_add(1)) < int(parts[0].bins.size());) {
                 const int top = b*strip, end = std::min(H,top+strip);
-                std::fill(color.begin()+size_t(top)*W,color.begin()+size_t(end)*W,back);
+                if (!scene.keep) std::fill(color.begin()+size_t(top)*W,color.begin()+size_t(end)*W,back);
                 std::fill(depth.begin()+size_t(top)*W,depth.begin()+size_t(end)*W,16777215.f);
                 size_t done = 0;
                 auto paint = [&](const Part& p, const Shape& s) { fill(p,s,top,end); if (!(++done & 63) && Clock::now() > deadline) late = true; return !late; };
@@ -686,7 +696,12 @@ public:
         });
         return !late;
     }
-    void show(Image& image) const { image.w = W; image.h = H; image.pixels = color; for (auto& c : image.pixels) c |= 0xff000000u; }
+    void show(Image& image) const {
+        image.w = W; image.h = H; image.pixels = color;
+        if (gamma == 100) { for (auto& c : image.pixels) c |= 0xff000000u; return; }
+        uint8_t curve[256]; for (int i = 0; i < 256; ++i) curve[i] = uint8_t(std::lround(std::pow(i/255.0,100.0/gamma)*255));
+        for (auto& c : image.pixels) c = 0xff000000u | uint32_t(curve[c>>16&255])<<16 | uint32_t(curve[c>>8&255])<<8 | curve[c&255];
+    }
 };
 }
 #pragma pop_macro("far")

@@ -14,6 +14,10 @@ With `SWARM1`, a model can be a swarm of small triangles that moves itself one s
 
 With `SORT1`, a style can ask for its faces to be drawn farthest first, together with those of neighboring calls that ask too. Dreamcast games need it. N64, Dreamcast and GameCube hosts all send SCENE3 now. SCENE1 and SCENE2 still work, for hosts that have not moved.
 
+## Gamma, corner fog and trails
+
+`GAMMA1` brightens the finished picture, `FOG1` works fog out at the corners of a face instead of at every pixel, and `KEEP1` draws over the last picture. N64 games need all three. A host that uses none sends the same bytes as before.
+
 ## Check it
 
 With TAF-Retro beside Relay, or `RELAY_SCENE_ROOT` set, run `node tests/scene3.mjs`, then build and run `tests/scene3.cpp`.
@@ -21,7 +25,7 @@ With TAF-Retro beside Relay, or `RELAY_SCENE_ROOT` set, run `node tests/scene3.m
 | Check | Result |
 | --- | --- |
 | Against the JavaScript client, 120 made-up scenes | All 9,119 matrices and 18,946 corners the same |
-| 19,093 broken packets under address and undefined behavior checks | 16,943 refused, the rest drawn, no faults |
+| 19,093 broken packets under address and undefined behavior checks | 16,949 refused, the rest drawn, no faults |
 | Shading against values worked out by hand | Steps, comparing, blending, cutouts, depth, sides, a lamp, fog and a picture |
 | Swarms, `tests/swarm3.mjs` and `.cpp`: 150 made-up scenes | All 2,303,405 dots exactly as in JavaScript, 28 bursts among them, and a late joiner agrees |
 | 15,000 broken swarm packets under the same checks | 10,291 refused, the rest moved and drawn, no faults |
