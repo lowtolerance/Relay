@@ -86,6 +86,8 @@ int main() try {
     expect("too deep",square({200,100,50,255},[](Style& y, Draw&, auto&, auto&) { y.cmp = 4; }),{g,g,g});
     // (d + half) + (1 - c) * a + c * b, doubled, with a and b fixed colors.
     expect("one step",square({0,0,0,255},[](Style& y, Draw& d, auto&, auto&) { auto& t = y.steps[0]; t.color[0] = C0; t.color[1] = C1; t.color[2] = Fixed; t.color[3] = C2; t.fixedColor = 12; t.rgb.scale = 1; d.color[4] = 40; d.color[8] = 80; d.color[16] = 51; d.color[12] = 10; d.color[5] = 200; }),{2*(10+40*.8+80*.2),255,0});
+    // Each step rearranges the corner's color its own way: red for all three, and then green added.
+    expect("rearranged twice",square({100,40,5,255},[](Style& y, Draw&, auto&, auto&) { auto& t = y.steps[0]; t.color[0] = t.color[1] = t.color[2] = None; t.color[3] = 10; t.lit = 0; t.litSwap = 0xc0; auto u = t; u.color[0] = 10; u.color[3] = Cp; u.litSwap = 0xd5; y.steps.push_back(u); }),{140,140,140});
     // Without a clamp the first step goes below zero, and the second brings it back.
     expect("two steps",square({0,0,0,255},[](Style& y, Draw& d, auto&, auto&) { auto& t = y.steps[0]; t.color[0] = C0; t.color[3] = None; t.rgb.op = 1; t.rgb.clamp = 0; d.color[4] = 50; d.color[8] = 90; auto u = t; u.color[0] = C1; u.color[3] = Cp; u.rgb = {0,0,1,0,0}; y.steps.push_back(u); }),{40,0,0});
     expect("comparing",square({0,0,0,255},[](Style& y, Draw& d, auto&, auto&) { auto& t = y.steps[0]; t.color[0] = C0; t.color[1] = C1; t.color[2] = C2; t.color[3] = None; t.rgb.bias = 3; t.rgb.scale = 3; for (int i = 0; i < 3; ++i) { d.color[4+i] = int16_t(i*50); d.color[8+i] = 50; d.color[12+i] = 200; } }),{0,0,200});

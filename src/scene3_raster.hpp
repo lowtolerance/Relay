@@ -25,6 +25,7 @@ class Raster {
         bool compare{}, fold{}, lone{}; // fold: an input may be outside 0 to 255 and keeps only its low eight bits. lone: one rule for all four numbers
         __m128 bias, sign, scale, low, high, fixedColor;
         uint8_t mode{}, modeA{}; bool equal{}, equalA{}, cmpA{};
+        uint8_t lit{7}, swap{0xe4}; bool again{}; // again: this call rearranges a corner color in more than one way, so this step has to do it anew
     };
     struct Read { const Texture* level[12]{}; int levels = 0; uint8_t path{}; bool three{}; Wrap x{}, y{}; bool large{}, small{}; uint8_t mips{}; float bias{}; uint8_t swap{}; };
     struct Job {
@@ -34,7 +35,8 @@ class Raster {
         std::array<Read,8> read;
         int reads{}, paths{};
         unsigned sampled{};
-        uint8_t swapLit[2]{0xe4,0xe4};
+        uint8_t swapLit[2]{0xe4,0xe4}; // how the first step that uses it rearranges each corner color
+        bool swaps{};
         bool channel[2]{}; // colors to carry across
         __m128 regs[4];
         int stride{};
@@ -144,7 +146,11 @@ class Raster {
                 }
             }
             const int lit = t.lit < 2 ? lit0+t.lit : int(none), litA = t.lit < 2 ? lit0A+t.lit : int(none), tex = at < 0 ? int(one) : tex0+at, texA = at < 0 ? int(one) : tex0A+at;
-            if (t.lit < 2) { j.channel[t.lit] = true; j.swapLit[t.lit] = t.litSwap; }
+            if (t.lit < 2) {
+                w.lit = t.lit; w.swap = t.litSwap;
+                if (!j.channel[t.lit]) { j.channel[t.lit] = true; j.swapLit[t.lit] = t.litSwap; }
+                else if (j.swapLit[t.lit] != t.litSwap) j.swaps = true;
+            }
             auto risky = [&](int i) { w.fold = w.fold || (wild>>i & 1); };
             for (int o = 0; o < 4; ++o) {
                 const int c = t.color[o], a = t.alpha[o];
@@ -170,6 +176,7 @@ class Raster {
             if (t.rgb.clamp && t.a.clamp && w.to == w.toA) wild &= ~(1u<<w.to);
             mark(w.to,t.rgb.clamp); mark(w.toA,t.a.clamp);
         }
+        if (j.swaps) for (int p = 0; p < j.steps; ++p) j.work[p].again = j.work[p].lit < 2;
         // Work backwards from the final outputs. Keep the full four-channel
         // math of each live step, including RGB comparisons used for alpha.
         // Discard only steps whose two destinations are both dead.
@@ -544,9 +551,10 @@ class Raster {
                 const bool refreshLod = i < 4 || (i >> 2) != lodGroup;
                 lodGroup = i >> 2;
                 const float q = q0+s.q.x*f, wide = 1/q;
+                __m128 own[2];
                 for (int c = 0; c < 2; ++c) if (lit[c]) {
                     auto v = whole(_mm_min_ps(_mm_max_ps(_mm_mul_ps(_mm_add_ps(c0[c],_mm_mul_ps(cx[c],_mm_set1_ps(f))),_mm_set1_ps(wide)),zeros),full));
-                    v = swapped(v,job.swapLit[c]); R[lit0+c] = v; R[lit0A+c] = splat(v);
+                    own[c] = v; v = swapped(v,job.swapLit[c]); R[lit0+c] = v; R[lit0A+c] = splat(v);
                 }
                 for (int k = 0; k < job.reads; ++k) {
                     if (!(job.sampled & (1u<<k))) continue;
@@ -577,6 +585,7 @@ class Raster {
                 for (int k = 0; k < job.steps; ++k) {
                     const auto& w = job.work[k];
                     R[fixed] = w.fixedColor;
+                    if (w.again) { const auto t = swapped(own[w.lit],w.swap); R[lit0+w.lit] = t; R[lit0A+w.lit] = splat(t); }
                     __m128 v[4];
                     for (int o = 0; o < 4; ++o) { v[o] = w.rgb[o] == w.a[o] ? R[w.rgb[o]] : pick(R[w.a[o]],R[w.rgb[o]],onlyA); if (w.fold && o < 3) v[o] = low8(v[o]); }
                     auto L = _mm_add_ps(v[0],_mm_mul_ps(_mm_mul_ps(_mm_sub_ps(v[1],v[0]),v[2]),scale255));
