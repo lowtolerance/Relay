@@ -28,6 +28,10 @@ public:
     // Reader thread, once per committed frame even when presentation is coalesced.
     void setRbiState(std::function<void(const RbiFrame&)> callback);
     void setRbi(std::unique_ptr<rbi::Decoder> decoder);
+    // Live readers may combine complete SCENE3 pictures between read bursts.
+    // Call presentScene(false) on drain and at EOF. Replay stays eager.
+    void deferScenes();
+    bool presentScene(bool busy);
     void setBell(std::function<void()> callback);
 private:
     struct Impl;

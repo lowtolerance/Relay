@@ -1,6 +1,7 @@
 #pragma once
 #include "rbi.hpp"
 #include <charconv>
+#include <chrono>
 #include <stdexcept>
 #include <algorithm>
 #include <zlib.h>
@@ -12,6 +13,9 @@ class Receiver {
     static constexpr size_t maximum = 4u << 20;
     uint32_t session{}, sequence{}, pending{}, number{}, part{};
     char kind{};
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point firstDeferred{};
+    std::shared_ptr<Image> latest;
     std::vector<uint8_t> bytes;
     static uint32_t word(const uint8_t* p) {
         return p[0] | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24;
@@ -36,7 +40,23 @@ class Receiver {
 public:
     std::unique_ptr<Decoder> decoder;
     std::function<void(const RbiFrame&)> observe;
+    bool defer = false;
+    // Drain consecutive network reads first. Bound starvation on a busy
+    // transport, even when the sender never pauses between complete frames.
+    bool present(const Sender& send, std::vector<std::shared_ptr<const Image>>& images, bool busy) {
+        if (!latest || (busy && Clock::now()-firstDeferred < std::chrono::milliseconds(4))) return false;
+        try {
+            decoder->present(*latest);
+            images.assign(1,latest);
+            latest.reset();
+            return true;
+        } catch (...) {
+            fault(send);
+            return false;
+        }
+    }
     void reset() {
+        latest.reset();
         if (decoder && (session || pending)) decoder->reset();
         session = sequence = 0;
         discard();
@@ -121,12 +141,17 @@ public:
             if (raw.size() < 2 || raw.size() > maximum) return fault(send,id);
             auto next = std::make_shared<Image>();
             next->cols = cols; next->rows = rows;
-            next->rbi = std::move(metadata);
-            decoder->draw(raw,*next);
-            images.assign(1, std::move(next));
+            next->rbi = metadata;
+            if (defer && decoder->advance(raw)) {
+                if (!latest) firstDeferred = Clock::now();
+                latest = std::move(next);
+            } else {
+                decoder->draw(raw,*next);
+                images.assign(1, std::move(next));
+            }
             sequence = seq;
             discard();
-            if (observe) observe(*images.front()->rbi);
+            if (observe) observe(*metadata);
         } catch (...) {
             // The engine can be partially mutated. Only a new setup may resume.
             fault(send,id);

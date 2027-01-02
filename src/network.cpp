@@ -888,6 +888,8 @@ struct Network::Impl {
                     notify();
                 }
             }
+            if (notified && cb.present && cb.present(busy))
+                busy = true;
             if (cb.idle && notified)
                 cb.idle();
             if (!busy)
@@ -1008,6 +1010,8 @@ struct Network::Impl {
                 } else if (n != WouldBlock)
                     break;
             }
+            if (cb.present && cb.present(busy))
+                busy = true;
             if (cb.idle)
                 cb.idle();
             if (!busy)

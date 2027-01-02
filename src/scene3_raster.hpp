@@ -33,6 +33,7 @@ class Raster {
         int steps{};
         std::array<Read,8> read;
         int reads{}, paths{};
+        unsigned sampled{};
         uint8_t swapLit[2]{0xe4,0xe4};
         bool channel[2]{}; // colors to carry across
         __m128 regs[4];
@@ -167,6 +168,32 @@ class Raster {
             if (t.rgb.clamp && t.a.clamp && w.to == w.toA) wild &= ~(1u<<w.to);
             mark(w.to,t.rgb.clamp); mark(w.toA,t.a.clamp);
         }
+        // Work backwards from the final outputs. Keep the full four-channel
+        // math of each live step, including RGB comparisons used for alpha.
+        // Discard only steps whose two destinations are both dead.
+        unsigned rgb = 0, alpha = 0, keep = 0;
+        for (int k = j.steps-1; k >= 0; --k) {
+            const auto& w = j.work[k];
+            const unsigned colorBit = 1u<<w.to, alphaBit = 1u<<w.toA;
+            if (k != j.steps-1 && !(rgb & colorBit) && !(alpha & alphaBit)) continue;
+            keep |= 1u<<k;
+            rgb &= ~colorBit;
+            alpha &= ~alphaBit;
+            for (int o = 0; o < 4; ++o) {
+                const auto c = w.rgb[o], a = w.a[o];
+                if (c < regA) rgb |= 1u<<c;
+                else if (c < one) alpha |= 1u<<(c-regA);
+                if (a < regA) alpha |= 1u<<a;
+                if (c >= tex0 && c < fixed) j.sampled |= 1u<<((c-tex0)%8);
+                if (a >= tex0 && a < fixed) j.sampled |= 1u<<((a-tex0)%8);
+            }
+        }
+        int at = 0;
+        for (int k = 0; k < j.steps; ++k) if (keep & (1u<<k)) {
+            if (at != k) j.work[at] = j.work[k];
+            ++at;
+        }
+        j.steps = at;
         for (int c = 0; c < 2; ++c) for (const auto& p : s.paths) if (p.from == 2+c) j.channel[c] = true;
         j.opaque = s.src == 1 && !s.dst && !s.subtract && s.rgb && s.alpha && s.solid < 0;
         j.stride = 4+8+j.paths*3;
@@ -195,13 +222,13 @@ class Raster {
                 if (p.on) for (int n = 0; n < 8; ++n) if (p.lamps>>n & 1) {
                     const auto& q = scene.cells[d.lamp[n]]->v; // color 0, cone 4, distance 7, place 10, direction 13
                     double way[3] = {q[10]-at[0],q[11]-at[1],q[12]-at[2]};
-                    const double far2 = way[0]*way[0]+way[1]*way[1]+way[2]*way[2], far = std::sqrt(far2);
-                    for (int i = 0; i < 3; ++i) way[i] = far > 0 ? way[i]/far : normal[i];
+                    const double far2 = way[0]*way[0]+way[1]*way[1]+way[2]*way[2], lightDistance = std::sqrt(far2);
+                    for (int i = 0; i < 3; ++i) way[i] = lightDistance > 0 ? way[i]/lightDistance : normal[i];
                     const double face = way[0]*normal[0]+way[1]*normal[1]+way[2]*normal[2];
                     double strength = 1;
                     if (p.falloff == 3) {
-                        const double a = far > 0 ? std::max(0.0,way[0]*q[13]+way[1]*q[14]+way[2]*q[15]) : 0;
-                        strength = std::max(0.0,q[4]+q[5]*a+q[6]*a*a)/(q[7]+q[8]*far+q[9]*far2);
+                        const double a = lightDistance > 0 ? std::max(0.0,way[0]*q[13]+way[1]*q[14]+way[2]*q[15]) : 0;
+                        strength = std::max(0.0,q[4]+q[5]*a+q[6]*a*a)/(q[7]+q[8]*lightDistance+q[9]*far2);
                     } else if (p.falloff == 1) {
                         const double a = face >= 0 ? std::max(0.0,normal[0]*q[13]+normal[1]*q[14]+normal[2]*q[15]) : 0;
                         double k[3] = {q[7],q[8],q[9]};
@@ -306,11 +333,11 @@ class Raster {
             }
             const float* t[3] = {corners.data()+size_t(m.tris[i])*stride,corners.data()+size_t(m.tris[i+1])*stride,corners.data()+size_t(m.tris[i+2])*stride};
             if (cut) { bool good = true; for (const float* v : t) for (int c = 0; c < 4; ++c) good = good && std::isfinite(v[c]); if (!good) continue; }
-            triangle(part,id,eye,t,cut || ((A.out | B.out | C.out) && far(A,B,C)));
+            triangle(part,id,eye,t,cut || ((A.out | B.out | C.out) && outsideGuard(A,B,C)));
         }
         return true;
     }
-    static bool far(const Spot& a, const Spot& b, const Spot& c) { for (const auto* p : {&a,&b,&c}) if (std::abs(p->x) > guard || std::abs(p->y) > guard) return true; return false; }
+    static bool outsideGuard(const Spot& a, const Spot& b, const Spot& c) { for (const auto* p : {&a,&b,&c}) if (std::abs(p->x) > guard || std::abs(p->y) > guard) return true; return false; }
     static double inside(const float* v, int side, const Eye& e) {
         switch (side) {
             case 0: return double(v[3])-1e-6;
@@ -501,18 +528,24 @@ class Raster {
             for (int c = 0; c < 2; ++c) if (lit[c]) { const auto* p = lit[c]; c0[c] = _mm_set_ps(start(p[3]),start(p[2]),start(p[1]),start(p[0])); cx[c] = _mm_set_ps(p[3].x,p[2].x,p[1].x,p[0].x); }
             float u0[8][3];
             for (int k = 0; k < job.paths; ++k) for (int c = 0; c < 3; ++c) u0[k][c] = start(P[k*3+c]);
-            float lod[8]; int group[8]; std::fill_n(group,8,-1);
+            float lod[8];
+            int lodGroup = -1;
             auto* pixel = color.data()+size_t(row)*W+from;
             auto* deep = depth.data()+size_t(row)*W+from;
             for (int i = 0, n = int(to-from); i < n; ++i) {
                 const float f = float(i), at = float(int(std::clamp(z0+s.zx*i,0.0,1.0)*16777215.0));
                 if (!compare(y.cmp,at,deep[i])) continue;
+                // Depth rejection may hide the leading pixels of a span or
+                // the next group. Sample on its first visible pixel.
+                const bool refreshLod = i < 4 || (i >> 2) != lodGroup;
+                lodGroup = i >> 2;
                 const float q = q0+s.q.x*f, wide = 1/q;
                 for (int c = 0; c < 2; ++c) if (lit[c]) {
                     auto v = whole(_mm_min_ps(_mm_max_ps(_mm_mul_ps(_mm_add_ps(c0[c],_mm_mul_ps(cx[c],_mm_set1_ps(f))),_mm_set1_ps(wide)),zeros),full));
                     v = swapped(v,job.swapLit[c]); R[lit0+c] = v; R[lit0A+c] = splat(v);
                 }
                 for (int k = 0; k < job.reads; ++k) {
+                    if (!(job.sampled & (1u<<k))) continue;
                     const auto& r = job.read[k];
                     if (!r.levels) { R[tex0+k] = R[tex0A+k] = full; continue; }
                     const Plane* p = P+r.path*3; const float* b = u0[r.path];
@@ -520,8 +553,7 @@ class Raster {
                     __m128 t;
                     if (r.levels == 1 && r.large == r.small) t = sample(*r.level[0],r,u,v,r.large);
                     else {
-                        if (const int g = i < 4 ? i : i|3; g != group[k]) { // how many texels a pixel spans, for four at a time
-                            group[k] = g;
+                        if (refreshLod) { // how many texels a pixel spans
                             const float Dx = r.three ? p[2].x : s.q.x, Dy = r.three ? p[2].y : s.q.y, ux = (p[0].x-u*Dx)*under, vx = (p[1].x-v*Dx)*under, uy = (p[0].y-u*Dy)*under, vy = (p[1].y-v*Dy)*under;
                             lod[k] = .5f*log2(std::max(ux*ux+vx*vx,uy*uy+vy*vy)+1e-20f)+r.bias;
                         }
@@ -529,9 +561,9 @@ class Raster {
                         if (!(l > 0)) t = sample(*r.level[0],r,u,v,r.large);
                         else if (r.levels == 1) t = sample(*r.level[0],r,u,v,r.small);
                         else {
-                            const float a = std::min(l,float(r.levels-1)); const int near = r.mips == 2 ? int(a) : int(a+.5f); const float k0 = 1/float(1<<near);
-                            t = sample(*r.level[near],r,u*k0,v*k0,r.small);
-                            if (r.mips == 2 && near+1 < r.levels) t = mixed(t,sample(*r.level[near+1],r,u*k0*.5f,v*k0*.5f,r.small),a-float(near));
+                            const float a = std::min(l,float(r.levels-1)); const int mipLevel = r.mips == 2 ? int(a) : int(a+.5f); const float k0 = 1/float(1<<mipLevel);
+                            t = sample(*r.level[mipLevel],r,u*k0,v*k0,r.small);
+                            if (r.mips == 2 && mipLevel+1 < r.levels) t = mixed(t,sample(*r.level[mipLevel+1],r,u*k0*.5f,v*k0*.5f,r.small),a-float(mipLevel));
                         }
                     }
                     t = swapped(whole(t),r.swap); R[tex0+k] = t; R[tex0A+k] = splat(t);
@@ -599,7 +631,10 @@ public:
                 for (int k; !late && (k = next.fetch_add(1)) < int(parts.size());) {
                     auto& p = parts[size_t(k)];
                     for (size_t i = p.from; i < p.to; ++i) {
-                        const auto& d = scene.draws[i]; const auto& box = jobs[i].style->box;
+                        const auto& d = scene.draws[i];
+                        const auto& style = *jobs[i].style;
+                        if (!style.cmp || (!style.rgb && !style.alpha && !style.write)) continue;
+                        const auto& box = style.box;
                         if (box[0] < box[2] && box[1] < box[3] && !mesh(p,uint32_t(i),scene,d,scene.meshes.at(d.mesh),deadline)) { late = true; return; }
                     }
                 }

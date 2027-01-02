@@ -92,7 +92,7 @@ class Raster {
         int64_t a[3], b[3], c[3];
         double ox, oy;
         Plane z, q, uv[2][2], shade[4], second[4];
-        float far{}; uint32_t job{};
+        float sortDepth{}; uint32_t job{};
     };
     struct Corner {
         double x, y, z, w;
@@ -172,7 +172,7 @@ class Raster {
             std::swap(in,out);
         }
         struct Point { int64_t x, y; double z, q, c[4], d[4], uv[2][2]; } p[12];
-        double far = 1/std::max({a.w,b.w,c.w,1e-9});
+        double sortDepth = 1/std::max({a.w,b.w,c.w,1e-9});
         for (int i = 0; i < n; ++i) {
             const auto& v = in[i];
             const double q = 1/v.w;
@@ -206,7 +206,7 @@ class Raster {
             }
             s.ox = double(t[0]->x)/sub; s.oy = double(t[0]->y)/sub;
             s.straight = straight && !inverse; s.job = uint32_t(jobs.size()-1);
-            s.far = float(std::round(std::log2(far)*4096)); // equal depths keep their order
+            s.sortDepth = float(std::round(std::log2(sortDepth)*4096)); // equal depths keep their order
             const double inv = double(sub)*sub/double(area), X1 = double(x1)/sub, Y1 = double(y1)/sub, X2 = double(x2)/sub, Y2 = double(y2)/sub;
             auto fit = [&](Plane& q, double f0, double f1, double f2) { plane(q,f0,f1,f2,X1,Y1,X2,Y2,inv); };
             fit(s.z,t[0]->z,t[1]->z,t[2]->z); fit(s.q,t[0]->q,t[1]->q,t[2]->q);
@@ -632,7 +632,7 @@ public:
         for (auto& r : runs) {
             const auto first = order.size();
             for (size_t i = r.first; i < r.end; ++i) order.push_back(uint32_t(i));
-            std::stable_sort(order.begin()+first,order.end(),[&](uint32_t a, uint32_t b) { return shapes[a].far < shapes[b].far; });
+            std::stable_sort(order.begin()+first,order.end(),[&](uint32_t a, uint32_t b) { return shapes[a].sortDepth < shapes[b].sortDepth; });
             r.first = first; r.end = order.size();
         }
         if (inverse) std::fill(depth.begin(),depth.end(),0.f);

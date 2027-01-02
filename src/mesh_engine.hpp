@@ -27,12 +27,13 @@ class SceneEngine final : public Decoder {
     Audio audio;
     using Clock = std::chrono::steady_clock;
     Clock::time_point since;
+    bool changed = false;
     int64_t played = 0; // samples a side since then
     int64_t cushion = rate*60/1000;
 
     void clear() {
         raster.reset(); model.reset(); raster3.reset(); model3.reset(); opus.reset();
-        played = 0; cushion = rate*60/1000;
+        changed = false; played = 0; cushion = rate*60/1000;
     }
     // Reads the pieces at the front of a packet and returns what follows.
     Bytes listen(Bytes packet) {
@@ -108,20 +109,30 @@ public:
         model = std::make_unique<mesh3d::Scene>(int(version->n));
         raster = std::move(canvas);
     }
+    bool advance(Bytes packet) override {
+        // Versions 1 and 2 can depend on the previous color buffer.
+        if (!model3) return false;
+        if (opus) packet = listen(packet);
+        if (!packet.empty()) {
+            model3->next(packet);
+            changed = true;
+        }
+        return true;
+    }
+    void present(Image& image) override {
+        // The scene itself is fine when only drawing it was slow, as when the computer stalls, so that gets two more chances.
+        for (int i = 0; changed; ++i) {
+            if (raster3->draw(*model3,Clock::now()+patience)) break;
+            if (i == 2) throw std::runtime_error("Scene took too long");
+        }
+        changed = false;
+        raster3->show(image);
+    }
     void draw(Bytes packet, Image& image) override {
-        if (!model && !model3) return engine->draw(packet,image);
+        if (advance(packet)) return present(image);
+        if (!model) return engine->draw(packet,image);
         const auto deadline = Clock::now()+patience;
         if (opus) packet = listen(packet);
-        if (model3) {
-            if (!packet.empty()) {
-                model3->next(packet);
-                // The scene itself is fine when only drawing it was slow, as when the computer stalls, so that gets two more chances.
-                bool done = raster3->draw(*model3,deadline);
-                for (int i = 0; i < 2 && !done; ++i) done = raster3->draw(*model3,Clock::now()+patience);
-                if (!done) throw std::runtime_error("Scene took too long");
-            }
-            return raster3->show(image);
-        }
         if (!packet.empty()) model->next(packet);
         if (!packet.empty() && !raster->draw(*model,deadline)) throw std::runtime_error("Scene took too long");
         raster->show(model->gamma,image);

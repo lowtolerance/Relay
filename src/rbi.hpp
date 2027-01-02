@@ -11,6 +11,10 @@ struct Decoder {
     virtual ~Decoder() = default;
     virtual void start(Bytes json) = 0;
     virtual void draw(Bytes packet, Image& target) = 0;
+    // Only self-contained pictures may opt into deferred rasterization.
+    // Consume every packet in order, including audio and retained resources.
+    virtual bool advance(Bytes) { return false; }
+    virtual void present(Image&) {}
     virtual void reset() noexcept = 0;
 };
 }
