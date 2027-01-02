@@ -179,13 +179,13 @@ class Raster {
                 if (p.on) for (int n = 0; n < 8; ++n) if (p.lamps>>n & 1) {
                     const auto& q = scene.cells[d.lamp[n]]->v; // color 0, cone 4, distance 7, place 10, direction 13
                     double way[3] = {q[10]-at[0],q[11]-at[1],q[12]-at[2]};
-                    const double far2 = way[0]*way[0]+way[1]*way[1]+way[2]*way[2], far = std::sqrt(far2);
-                    for (int i = 0; i < 3; ++i) way[i] = far > 0 ? way[i]/far : normal[i];
+                    const double far2 = way[0]*way[0]+way[1]*way[1]+way[2]*way[2], lightDistance = std::sqrt(far2);
+                    for (int i = 0; i < 3; ++i) way[i] = lightDistance > 0 ? way[i]/lightDistance : normal[i];
                     const double face = way[0]*normal[0]+way[1]*normal[1]+way[2]*normal[2];
                     double strength = 1;
                     if (p.falloff == 3) {
-                        const double a = far > 0 ? std::max(0.0,way[0]*q[13]+way[1]*q[14]+way[2]*q[15]) : 0;
-                        strength = std::max(0.0,q[4]+q[5]*a+q[6]*a*a)/(q[7]+q[8]*far+q[9]*far2);
+                        const double a = lightDistance > 0 ? std::max(0.0,way[0]*q[13]+way[1]*q[14]+way[2]*q[15]) : 0;
+                        strength = std::max(0.0,q[4]+q[5]*a+q[6]*a*a)/(q[7]+q[8]*lightDistance+q[9]*far2);
                     } else if (p.falloff == 1) {
                         const double a = face >= 0 ? std::max(0.0,normal[0]*q[13]+normal[1]*q[14]+normal[2]*q[15]) : 0;
                         double k[3] = {q[7],q[8],q[9]};
@@ -283,11 +283,11 @@ class Raster {
             }
             const float* t[3] = {corners.data()+size_t(m.tris[i])*stride,corners.data()+size_t(m.tris[i+1])*stride,corners.data()+size_t(m.tris[i+2])*stride};
             if (cut) { bool good = true; for (const float* v : t) for (int c = 0; c < 4; ++c) good = good && std::isfinite(v[c]); if (!good) continue; }
-            triangle(part,id,eye,t,cut || ((A.out | B.out | C.out) && far(A,B,C)));
+            triangle(part,id,eye,t,cut || ((A.out | B.out | C.out) && outsideGuard(A,B,C)));
         }
         return true;
     }
-    static bool far(const Spot& a, const Spot& b, const Spot& c) { for (const auto* p : {&a,&b,&c}) if (std::abs(p->x) > guard || std::abs(p->y) > guard) return true; return false; }
+    static bool outsideGuard(const Spot& a, const Spot& b, const Spot& c) { for (const auto* p : {&a,&b,&c}) if (std::abs(p->x) > guard || std::abs(p->y) > guard) return true; return false; }
     static double inside(const float* v, int side, const Eye& e) {
         switch (side) {
             case 0: return double(v[3])-1e-6;
@@ -436,9 +436,9 @@ class Raster {
                         if (!(l > 0)) t = sample(*r.level[0],r,u,v,r.large);
                         else if (r.levels == 1) t = sample(*r.level[0],r,u,v,r.small);
                         else {
-                            const float a = std::min(l,float(r.levels-1)); const int near = r.mips == 2 ? int(a) : int(a+.5f); const float k0 = 1/float(1<<near);
-                            t = sample(*r.level[near],r,u*k0,v*k0,r.small);
-                            if (r.mips == 2 && near+1 < r.levels) t = mixed(t,sample(*r.level[near+1],r,u*k0*.5f,v*k0*.5f,r.small),a-float(near));
+                            const float a = std::min(l,float(r.levels-1)); const int mipLevel = r.mips == 2 ? int(a) : int(a+.5f); const float k0 = 1/float(1<<mipLevel);
+                            t = sample(*r.level[mipLevel],r,u*k0,v*k0,r.small);
+                            if (r.mips == 2 && mipLevel+1 < r.levels) t = mixed(t,sample(*r.level[mipLevel+1],r,u*k0*.5f,v*k0*.5f,r.small),a-float(mipLevel));
                         }
                     }
                     t = swapped(whole(t),r.swap); R[tex0+k] = t; R[tex0A+k] = splat(t);
